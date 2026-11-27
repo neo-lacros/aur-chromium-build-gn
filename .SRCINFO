@@ -1,0 +1,17 @@
+pkgbase = chromium-build-gn
+	pkgdesc = Reusable Chromium GN build configurations and toolchains for out-of-tree subprojects
+	pkgver = 160.0.8177.0
+	pkgrel = 1
+	url = https://chromium.googlesource.com/chromium/src/build
+	arch = any
+	license = BSD-3-Clause
+	makedepends = git
+	depends = gn
+	depends = ninja
+	depends = python
+	source = build::git+https://chromium.googlesource.com/chromium/src/build.git#branch=main
+	source = build_overrides::git+https://chromium.googlesource.com/chromium/src/build_overrides.git#branch=main
+	sha256sums = SKIP
+	sha256sums = SKIP
+
+pkgname = chromium-build-gn
