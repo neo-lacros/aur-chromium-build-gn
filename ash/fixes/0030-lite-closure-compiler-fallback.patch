@@ -1,14 +1,5 @@
 --- a/mojo/public/js/BUILD.gn
 +++ b/mojo/public/js/BUILD.gn
-@@ -103,7 +103,7 @@
-   output = "interface_support.js"
- }
- 
--if (generate_mojom_closure_libraries) {
-+if (false && generate_mojom_closure_libraries) {
-   js_library("bindings_lite_sources") {
-     sources = [
-       "$target_gen_dir/interface_support.js",
 @@ -135,7 +135,7 @@
    deps = [ "//mojo/public/interfaces/bindings:bindings_js__generator" ]
  }
