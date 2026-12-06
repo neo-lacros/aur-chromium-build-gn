@@ -49,12 +49,42 @@ for comp in "${components[@]}"; do
   fi
   if [[ "$comp" == "all" ]]; then
     gni_src="${_stub_dir}/ash_prebuilt_labels.gni"
+    owners_tsv="${_stub_dir}/ash_prebuilt_internal_owners.tsv"
     gni_dst="${src}/build/config/ash_prebuilt_labels.gni"
     if [[ ! -f "$gni_src" ]]; then
       echo "error: missing ${gni_src}" >&2
       exit 1
     fi
-    if [[ ! -f "$gni_dst" ]] || ! cmp -s "$gni_src" "$gni_dst"; then
+    if [[ -f "$owners_tsv" ]]; then
+      excl_csv=""
+      for ex in "${excludes[@]}"; do
+        excl_csv+="${excl_csv:+,}${ex}"
+      done
+      mkdir -p "$(dirname "$gni_dst")"
+      {
+        awk '/^ash_prebuilt_internal_source_sets = \[/{exit} {print}' "$gni_src"
+        echo 'ash_prebuilt_internal_source_sets = ['
+        awk -F'\t' -v excl_csv="$excl_csv" '
+          BEGIN {
+            n = split(excl_csv, ea, ",")
+            for (i = 1; i <= n; i++) if (ea[i] != "") excl[ea[i]] = 1
+          }
+          {
+            m = split($2, oa, ",")
+            for (i = 1; i <= m; i++) {
+              if (oa[i] in excl) next
+            }
+            printf "  \"%s=%s\",\n", $1, oa[1]
+          }
+        ' "$owners_tsv"
+        echo ']'
+      } > "${gni_dst}.tmp"
+      if [[ ! -f "$gni_dst" ]] || ! cmp -s "${gni_dst}.tmp" "$gni_dst"; then
+        mv -f "${gni_dst}.tmp" "$gni_dst"
+      else
+        rm -f "${gni_dst}.tmp"
+      fi
+    elif [[ ! -f "$gni_dst" ]] || ! cmp -s "$gni_src" "$gni_dst"; then
       install -Dm644 "$gni_src" "$gni_dst"
     fi
   fi
