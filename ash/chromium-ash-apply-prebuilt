@@ -1,0 +1,80 @@
+#!/usr/bin/env bash
+# chromium-ash-apply-prebuilt — enable prebuilt-component stubs in a Chromium
+# source tree for the decoupled Ash build.
+#
+# For every component given, this applies the matching BUILD.gn gate patch from
+# <prefix>/share/chromium-build-gn/ash/stubs and prints the GN arg that turns
+# the stub on. Passing "all" installs ash_prebuilt_labels.gni and gates all
+# component() targets listed in it via build/config/BUILDCONFIG.gn.
+#
+# Usage:
+#   chromium-ash-apply-prebuilt --src <chromium/src> [--exclude <label>...] <component> [component...]
+#
+# Example:
+#   args=$(chromium-ash-apply-prebuilt --src "$srcdir/src" --exclude //cc:cc base skia all)
+#   gn gen out --args="... $args"
+set -euo pipefail
+
+_prefix="${CHROMIUM_BUILD_GN_DIR:-/usr/share/chromium-build-gn}"
+_stub_dir="${_prefix}/ash/stubs"
+
+usage() {
+  sed -n '2,15p' "${BASH_SOURCE[0]}" | sed 's/^# \{0,1\}//'
+  exit "${1:-0}"
+}
+
+src=""
+components=()
+excludes=()
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --src) src="${2:?--src needs a path}"; shift 2 ;;
+    --exclude) excludes+=("${2:?--exclude needs a label}"); shift 2 ;;
+    -h|--help) usage 0 ;;
+    --*) echo "unknown option: $1" >&2; usage 1 ;;
+    *) components+=("$1"); shift ;;
+  esac
+done
+
+[[ -n "$src" && -d "$src" ]] || { echo "error: --src must point to chromium/src" >&2; exit 1; }
+[[ ${#components[@]} -gt 0 ]] || { echo "error: at least one component is required" >&2; exit 1; }
+
+out_args=()
+for comp in "${components[@]}"; do
+  # Find the patch for this component: <NNNN>-ash-prebuilt-<comp>.patch
+  patch_file="$(find "$_stub_dir" -maxdepth 1 -name "*-ash-prebuilt-${comp}.patch" | sort | head -n1)"
+  if [[ -z "$patch_file" ]]; then
+    echo "error: no stub patch for component '${comp}' under ${_stub_dir}" >&2
+    exit 1
+  fi
+  if [[ "$comp" == "all" ]]; then
+    gni_src="${_stub_dir}/ash_prebuilt_labels.gni"
+    gni_dst="${src}/build/config/ash_prebuilt_labels.gni"
+    if [[ ! -f "$gni_src" ]]; then
+      echo "error: missing ${gni_src}" >&2
+      exit 1
+    fi
+    if [[ ! -f "$gni_dst" ]] || ! cmp -s "$gni_src" "$gni_dst"; then
+      install -Dm644 "$gni_src" "$gni_dst"
+    fi
+  fi
+  if ( cd "$src" && patch -p1 --dry-run -R --fuzz=0 < "$patch_file" >/dev/null 2>&1 ); then
+    echo "already applied: ${comp}" >&2
+  elif [[ "$comp" == "all" ]] && grep -q 'ash_prebuilt_all' "${src}/build/config/BUILDCONFIG.gn" \
+       && ! ( cd "$src" && patch -p1 --dry-run --fuzz=0 < "$patch_file" >/dev/null 2>&1 ); then
+    echo "note: custom ash_prebuilt_all already present in build/config/BUILDCONFIG.gn; leaving untouched" >&2
+  else
+    ( cd "$src" && patch -Np1 --fuzz=0 < "$patch_file" 1>&2 )
+  fi
+  out_args+=("ash_prebuilt_${comp}=true")
+done
+
+if [[ ${#excludes[@]} -gt 0 ]]; then
+  excl_list=""
+  for ex in "${excludes[@]}"; do
+    excl_list+="${excl_list:+,}\"${ex}\""
+  done
+  out_args+=("ash_prebuilt_exclude=[${excl_list}]")
+fi
+
+printf '%s\n' "${out_args[*]}"

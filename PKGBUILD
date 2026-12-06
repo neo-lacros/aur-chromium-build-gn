@@ -2,7 +2,7 @@
 
 pkgname=chromium-build-gn
 pkgver=160.0.8177.0
-pkgrel=1
+pkgrel=4
 pkgdesc='Reusable Chromium GN build configurations and toolchains for out-of-tree subprojects'
 arch=('any')
 url='https://chromium.googlesource.com/chromium/src/build'
@@ -161,4 +161,20 @@ package() {
   cp -a --no-preserve=ownership "${srcdir}/staged/build/." "${pkgdir}/usr/share/chromium-build-gn/build/"
   cp -a --no-preserve=ownership "${srcdir}/staged/build_overrides/." "${pkgdir}/usr/share/chromium-build-gn/build_overrides/"
   install -Dm755 "${srcdir}/chromium-gn-env" "${pkgdir}/usr/bin/chromium-gn-env"
+
+  # Decoupled Ash build: per-component prebuilt stubs + the helper that applies
+  # them to a Chromium source tree and emits the matching GN args.
+  install -d -m755 "${pkgdir}/usr/share/chromium-build-gn/ash/stubs"
+  cp -a --no-preserve=ownership "${startdir}/ash/chromium-ash-apply-prebuilt" \
+    "${pkgdir}/usr/share/chromium-build-gn/ash/"
+  cp -a --no-preserve=ownership "${startdir}/ash/stubs/." \
+    "${pkgdir}/usr/share/chromium-build-gn/ash/stubs/"
+  install -Dm755 "${startdir}/ash/chromium-ash-apply-prebuilt" \
+    "${pkgdir}/usr/bin/chromium-ash-apply-prebuilt"
+  install -d -m755 "${pkgdir}/usr/share/chromium-build-gn/ash/fixes"
+  cp -a --no-preserve=ownership "${startdir}/ash/fixes/." \
+    "${pkgdir}/usr/share/chromium-build-gn/ash/fixes/"
+  install -Dm755 "${startdir}/ash/chromium-ash-apply-fixes" \
+    "${pkgdir}/usr/bin/chromium-ash-apply-fixes"
 }
+

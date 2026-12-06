@@ -1,0 +1,65 @@
+--- a/build/config/BUILDCONFIG.gn
++++ b/build/config/BUILDCONFIG.gn
+@@ -837,7 +837,54 @@
+ # The invoker can override the type of the target in the non-component-build
+ # case by setting static_component_type to either "source_set" or
+ # "static_library". If unset, the default will be used.
++import("//build/config/ash_prebuilt_labels.gni")
++
++declare_args() {
++  # Decoupled Ash build: consume prebuilt component .so libraries installed in
++  # /usr/lib/chromium-ash-de instead of compiling them in the target toolchain.
++  ash_prebuilt_all = false
++
++  # Labels to build from source even when ash_prebuilt_all is true (e.g., the
++  # component currently being built by a per-component PKGBUILD).
++  ash_prebuilt_exclude = []
++}
++
+ template("component") {
++  _ash_lbl = get_label_info(":$target_name", "label_no_toolchain")
++  if (ash_prebuilt_all && current_toolchain == default_toolchain &&
++      filter_include([ _ash_lbl ], ash_prebuilt_labels) == [ _ash_lbl ] &&
++      filter_include([ _ash_lbl ], ash_prebuilt_exclude) == []) {
++    # Decoupled Ash build: this component ships as a prebuilt .so in
++    # /usr/lib/chromium-ash-de. Emit a group that links the installed .so and
++    # forwards the invoker's exported interface (public_deps/public_configs/
++    # all_dependent_configs).
++    not_needed(invoker, "*")
++    config("${target_name}_ash_prebuilt_cfg") {
++      _ash_entry = filter_include(ash_prebuilt_lib_entries, [ "${_ash_lbl}=*" ])
++      libs = [
++        "/usr/lib/chromium-ash-de/" +
++            string_replace(_ash_entry[0], "${_ash_lbl}=", ""),
++      ]
++      ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
++    }
++    group(target_name) {
++      forward_variables_from(invoker,
++                             [
++                               "public_deps",
++                               "data_deps",
++                               "visibility",
++                               "testonly",
++                               "public_configs",
++                               "assert_no_deps",
++                               "check_includes",
++                             ])
++      _ash_adc = [ ":${target_name}_ash_prebuilt_cfg" ]
++      if (defined(invoker.all_dependent_configs)) {
++        _ash_adc += invoker.all_dependent_configs
++      }
++      all_dependent_configs = _ash_adc
++    }
++  } else {
+   if (is_component_build) {
+     _component_mode = "shared_library"
+ 
+@@ -869,6 +916,7 @@
+     forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
+     forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
+   }
++  }
+ }
+ 
+ # Component defaults

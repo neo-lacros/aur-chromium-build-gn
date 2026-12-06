@@ -1,0 +1,23 @@
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -302,7 +302,20 @@
+   include_dirs = [
+     "//",
+     root_gen_dir,
++    # Decoupled Ash build: generated headers for prebuilt component packages
++    # live in /usr/include/chromium-ash-gen. Gated targets skip codegen, so
++    # expose the installed gen tree as a fallback include root.
++    "/usr/include/chromium-ash-gen",
++    "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++    "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++    root_gen_dir + "/base/allocator/partition_allocator/src",
++    root_gen_dir + "/third_party/perfetto/build_config",
+   ]
++  # Decoupled Ash build: //third_party/ced's public config does not propagate
++  # transitively through all consumers in this pin, and ced/src/util/logging.h
++  # shares an include guard with //third_party/leveldatabase. Use -idirafter
++  # so real target headers always win over CED fallback.
++  cflags = [ "-idirafter", rebase_path("//third_party/ced/src", root_build_dir) ]
+ }
+ 
+ # On platforms like Linux and ChromeOS, compiler instrumentation (e.g. ASan,

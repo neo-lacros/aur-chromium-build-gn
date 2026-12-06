@@ -1,0 +1,12 @@
+diff --git a/ui/color/color_variant.h b/ui/color/color_variant.h
+index 6f7372eda5..4143d3cbb4 100644
+--- a/ui/color/color_variant.h
++++ b/ui/color/color_variant.h
+@@ -9,6 +9,7 @@
+ #include <string>
+ #include <variant>
+ 
++#include "base/component_export.h"
+ #include "third_party/skia/include/core/SkColor.h"
+ #include "ui/color/color_id.h"
+ #include "ui/gfx/color_palette.h"

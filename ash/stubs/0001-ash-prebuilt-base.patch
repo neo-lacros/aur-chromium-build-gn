@@ -1,0 +1,117 @@
+--- a/base/BUILD.gn
++++ b/base/BUILD.gn
+@@ -250,6 +250,73 @@
+ # base compilation units to be linked in where they wouldn't have otherwise.
+ # This does not include test code (test support and anything in the test
+ # directory) which should use source_set as is recommended for GN targets).
++declare_args() {
++  # Ash decoupled build: consume the prebuilt libbase.so instead of rebuilding
++  # //base in the default (target) toolchain. Host toolchains always build the
++  # real //base so in-tree host tools keep working.
++  ash_prebuilt_base = false
++}
++
++_ash_use_prebuilt_base = ash_prebuilt_base && current_toolchain == default_toolchain
++
++if (_ash_use_prebuilt_base) {
++  config("ash_prebuilt_base_config") {
++    ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
++    include_dirs = [
++      "//",
++      "//base/allocator/partition_allocator/src",
++      "//buildtools/third_party/libc++",
++      "/usr/include/chromium-ash-gen",
++      "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++      "/usr/include/chromium-ash-gen/third_party/perfetto",
++      "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++      "//third_party/abseil-cpp",
++      "//third_party/boringssl/src/include",
++      "//third_party/icu/source/common",
++      "//third_party/icu/source/i18n",
++      "//third_party/perfetto/include",
++      "//third_party/protobuf/src",
++      "//third_party/protobuf/third_party/utf8_range",
++      "//third_party/rust-toolchain/lib",
++      "//third_party/rust-toolchain/lib/third_party",
++      "//third_party/rust-toolchain/lib/third_party/crubit",
++      "//third_party/zlib",
++    ]
++    libs = [
++      "/usr/lib/chromium-ash-de/libatomic.so",
++      "/usr/lib/chromium-ash-de/libbase.so",
++      "/usr/lib/chromium-ash-de/libbase_i18n.so",
++      "/usr/lib/chromium-ash-de/libc++.so",
++      "/usr/lib/chromium-ash-de/libchrome_zlib.so",
++      "/usr/lib/chromium-ash-de/libicuuc.so",
++      "/usr/lib/chromium-ash-de/liblanguage_tag.so",
++      "/usr/lib/chromium-ash-de/libthird_party_abseil-cpp_absl.so",
++      "/usr/lib/chromium-ash-de/libthird_party_boringssl.so",
++      "/usr/lib/chromium-ash-de/libthird_party_icu_icui18n.so",
++      "/usr/lib/chromium-ash-de/libthird_party_perfetto_libperfetto.so",
++      "/usr/lib/chromium-ash-de/libthird_party_protobuf_protobuf_full_and_lite_library.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_base.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_core.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_shim.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_raw_ptr.so",
++    ]
++  }
++  group("base") {
++    public_configs = [ ":ash_prebuilt_base_config" ]
++  }
++  group("base_static") {
++    public_configs = [ ":ash_prebuilt_base_config" ]
++  }
++  group("i18n") {
++    public_configs = [ ":ash_prebuilt_base_config" ]
++  }
++  group("base_rs_api") {
++    public_configs = [ ":ash_prebuilt_base_config" ]
++  }
++  group("base_rs_api_crubit_metadata") {
++    public_configs = [ ":ash_prebuilt_base_config" ]
++  }
++} else {
+ component("base") {
+   sources = [
+     "allocator/allocator_check.cc",
+@@ -2711,6 +2778,8 @@
+ # TODO(crbug.com/475513466): We may want to rename :base to :base_cpp and
+ # create a new meta-target :base that includes both cpp and rust code, for
+ # convenience.
++}
++
+ group("base_rust") {
+   public_deps = [
+     ":callback",
+@@ -3249,6 +3318,7 @@
+ # This is the subset of files from base that should not be used with a dynamic
+ # library. Note that this library cannot depend on base because base depends on
+ # base_static.
++if (!_ash_use_prebuilt_base) {
+ static_library("base_static") {
+   sources = [
+     "base_export.h",
+@@ -3279,6 +3349,7 @@
+     configs += [ "//build/config/compiler:optimize_max" ]
+   }
+ }
++}
+ 
+ buildflag_header("i18n_transliterator") {
+   header = "transliterator_buildflags.h"
+@@ -3305,6 +3376,7 @@
+   }
+ }
+ 
++if (!_ash_use_prebuilt_base) {
+ component("i18n") {
+   output_name = "base_i18n"
+   sources = [
+@@ -3395,6 +3467,7 @@
+     deps += [ ":base_jni" ]
+   }
+ }
++}
+ 
+ executable("containers_memory_benchmark") {
+   sources = [ "containers/containers_memory_benchmark.cc" ]

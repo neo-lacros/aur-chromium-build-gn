@@ -1,0 +1,12 @@
+--- a/components/services/unzip/public/cpp/BUILD.gn
++++ b/components/services/unzip/public/cpp/BUILD.gn
+@@ -13,6 +13,9 @@
+   public_deps = [
+     "//components/services/storage/public/cpp/filesystem",
+     "//components/services/unzip/public/mojom",
++    # unzip.h includes third_party/ced/src/util/encodings/encodings.h, so ced's
++    # include dir must propagate to consumers (upstream omission in this pin).
++    "//third_party/ced",
+   ]
+ 
+   deps = [ "//third_party/abseil-cpp:absl" ]

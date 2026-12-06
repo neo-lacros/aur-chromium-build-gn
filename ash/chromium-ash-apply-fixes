@@ -1,0 +1,25 @@
+#!/usr/bin/env bash
+# chromium-ash-apply-fixes — apply the pinned compile fixes the decoupled build
+# needs on top of the pristine Chromium checkout. Idempotent.
+set -euo pipefail
+_prefix="${CHROMIUM_BUILD_GN_DIR:-/usr/share/chromium-build-gn}"
+_fixes="${_prefix}/ash/fixes"
+src=""
+while [[ $# -gt 0 ]]; do
+  case "$1" in --src) src="${2:?}"; shift 2;; *) echo "unknown: $1" >&2; exit 1;; esac
+done
+[[ -n "$src" && -d "$src" ]] || { echo "need --src <chromium/src>" >&2; exit 1; }
+shopt -s nullglob
+for p in "$_fixes"/*.patch; do
+  name="$(basename "$p")"
+  if ( cd "$src" && patch -p1 --dry-run -R --fuzz=0 < "$p" >/dev/null 2>&1 ); then
+    echo "fix already applied: ${name}" >&2
+  elif [[ "$name" == *compiler-ash-gen* ]] \
+       && grep -q '/usr/include/chromium-ash-gen' "${src}/build/config/compiler/BUILD.gn" \
+       && grep -q 'third_party/ced/src' "${src}/build/config/compiler/BUILD.gn" \
+       && ! ( cd "$src" && patch -p1 --dry-run --fuzz=0 < "$p" >/dev/null 2>&1 ); then
+    echo "note: compiler ash-gen/ced fix already present in build/config/compiler/BUILD.gn; leaving untouched" >&2
+  else
+    ( cd "$src" && patch -Np1 --fuzz=0 < "$p" 1>&2 )
+  fi
+done

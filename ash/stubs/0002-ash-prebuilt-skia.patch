@@ -1,0 +1,92 @@
+--- a/skia/BUILD.gn
++++ b/skia/BUILD.gn
+@@ -248,6 +248,81 @@
+   public += skia_encode_rust_png_public
+ }
+ 
++declare_args() {
++  # Ash decoupled build: consume the prebuilt libskia.so instead of rebuilding.
++  ash_prebuilt_skia = false
++}
++
++_ash_use_prebuilt_skia = ash_prebuilt_skia && current_toolchain == default_toolchain
++
++if (_ash_use_prebuilt_skia) {
++  config("ash_prebuilt_skia_config") {
++    defines = [ "SK_ENABLE_YUVA_PACKED_422" ]
++    ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
++    include_dirs = [
++      "//",
++      "//base/allocator/partition_allocator/src",
++      "//buildtools/third_party/libc++",
++      "/usr/include/chromium-ash-gen",
++      "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++      "/usr/include/chromium-ash-gen/third_party/perfetto",
++      "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++      "//third_party/abseil-cpp",
++      "//third_party/boringssl/src/include",
++      "//third_party/fontconfig/include",
++      "//third_party/fontconfig/include/fc-const",
++      "//third_party/fontconfig/include/fc-genericfamily",
++      "//third_party/fontconfig/include/fc-lang",
++      "//third_party/fontconfig/src",
++      "//third_party/freetype/include",
++      "//third_party/freetype/include/freetype-custom",
++      "//third_party/freetype/src/include",
++      "//third_party/harfbuzz",
++      "//third_party/harfbuzz/src/src",
++      "//third_party/icu/source/common",
++      "//third_party/icu/source/i18n",
++      "//third_party/libjpeg_turbo/src",
++      "//third_party/libwebp/src/src",
++      "//third_party/perfetto/include",
++      "//third_party/protobuf/src",
++      "//third_party/protobuf/third_party/utf8_range",
++      "//third_party/rust-toolchain/lib",
++      "//third_party/rust-toolchain/lib/third_party",
++      "//third_party/rust-toolchain/lib/third_party/crubit",
++      "//third_party/skia",
++      "//third_party/vulkan-headers/src/include",
++      "//third_party/wuffs/src/release/c",
++      "//third_party/zlib",
++    ]
++    libs = [
++      "/usr/lib/chromium-ash-de/libatomic.so",
++      "/usr/lib/chromium-ash-de/libbase.so",
++      "/usr/lib/chromium-ash-de/libbase_i18n.so",
++      "/usr/lib/chromium-ash-de/libc++.so",
++      "/usr/lib/chromium-ash-de/libchrome_zlib.so",
++      "/usr/lib/chromium-ash-de/libicuuc.so",
++      "/usr/lib/chromium-ash-de/liblanguage_tag.so",
++      "/usr/lib/chromium-ash-de/libthird_party_abseil-cpp_absl.so",
++      "/usr/lib/chromium-ash-de/libthird_party_boringssl.so",
++      "/usr/lib/chromium-ash-de/libthird_party_icu_icui18n.so",
++      "/usr/lib/chromium-ash-de/libthird_party_perfetto_libperfetto.so",
++      "/usr/lib/chromium-ash-de/libthird_party_protobuf_protobuf_full_and_lite_library.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_base.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_core.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_allocator_shim.so",
++      "/usr/lib/chromium-ash-de/libbase_allocator_partition_allocator_src_partition_alloc_raw_ptr.so",
++      "/usr/lib/chromium-ash-de/libskia.so",
++      "/usr/lib/chromium-ash-de/libskia_skia_switches.so",
++      "/usr/lib/chromium-ash-de/libthird_party_fontconfig.so",
++      "/usr/lib/chromium-ash-de/libthird_party_freetype.so",
++      "/usr/lib/chromium-ash-de/libthird_party_harfbuzz.so",
++      "/usr/lib/chromium-ash-de/libui_base_features.so",
++    ]
++  }
++  group("skia") {
++    all_dependent_configs = [ ":ash_prebuilt_skia_config" ]
++  }
++} else {
+ component("skia") {
+   deps = []
+   public = [
+@@ -649,6 +724,7 @@
+   # enable the diagnostic by removing this line.
+   configs += [ "//build/config/compiler:no_exit_time_destructors" ]
+ }
++}
+ 
+ component("skia_switches") {
+   sources = [
