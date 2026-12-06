@@ -1,6 +1,6 @@
 --- a/build/config/compiler/BUILD.gn
 +++ b/build/config/compiler/BUILD.gn
-@@ -302,7 +302,20 @@
+@@ -302,7 +302,21 @@
    include_dirs = [
      "//",
      root_gen_dir,
@@ -9,6 +9,7 @@
 +    # expose the installed gen tree as a fallback include root.
 +    "/usr/include/chromium-ash-gen",
 +    "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++    "/usr/include/chromium-ash-gen/third_party/perfetto",
 +    "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
 +    root_gen_dir + "/base/allocator/partition_allocator/src",
 +    root_gen_dir + "/third_party/perfetto/build_config",
