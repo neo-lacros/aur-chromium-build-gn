@@ -1,0 +1,42 @@
+--- a/components/exo/BUILD.gn
++++ b/components/exo/BUILD.gn
+@@ -18,7 +18,10 @@
+   }
+ }
+ 
+-static_library("exo") {
++component("exo") {
++  output_name = "exo"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "buffer.cc",
+     "buffer.h",
+--- a/components/exo/wayland/BUILD.gn
++++ b/components/exo/wayland/BUILD.gn
+@@ -14,7 +14,10 @@
+ # ash implies ozone.
+ assert(use_ozone)
+ 
+-source_set("wayland") {
++component("wayland") {
++  output_name = "exo_wayland"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "client_tracker.cc",
+     "client_tracker.h",
+--- a/components/exo/server/BUILD.gn
++++ b/components/exo/server/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos)
+ 
+-source_set("server") {
++component("server") {
++  output_name = "exo_server"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "wayland_server_controller.cc",
+     "wayland_server_controller.h",

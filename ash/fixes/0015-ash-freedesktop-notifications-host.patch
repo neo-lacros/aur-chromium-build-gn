@@ -1,0 +1,562 @@
+--- /dev/null
++++ b/ash/system/notification_center/freedesktop_notifications_host.h
+@@ -0,0 +1,74 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef ASH_SYSTEM_NOTIFICATION_CENTER_FREEDESKTOP_NOTIFICATIONS_HOST_H_
++#define ASH_SYSTEM_NOTIFICATION_CENTER_FREEDESKTOP_NOTIFICATIONS_HOST_H_
++
++#include <cstdint>
++#include <map>
++#include <memory>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "base/memory/scoped_refptr.h"
++#include "base/memory/weak_ptr.h"
++#include "chromeos/ash/components/dbus/services/cros_dbus_service.h"
++#include "dbus/object_path.h"
++#include "ui/gfx/image/image_skia.h"
++
++namespace dbus {
++class ExportedObject;
++class MethodCall;
++}  // namespace dbus
++
++namespace message_center {
++class MessageCenterObserver;
++}  // namespace message_center
++
++namespace ash {
++
++// Bridges the Freedesktop Notifications API (org.freedesktop.Notifications,
++// the ActionInvoked/NotificationClosed signals) to message_center.
++class FreedesktopNotificationsHost
++    : public message_center::MessageCenterObserver {
++ public:
++  // Creates and starts the host service. Returns the host instance.
++  static std::unique_ptr<FreedesktopNotificationsHost> Create();
++
++  FreedesktopNotificationsHost(const FreedesktopNotificationsHost&) = delete;
++  FreedesktopNotificationsHost& operator=(
++      const FreedesktopNotificationsHost&) = delete;
++  ~FreedesktopNotificationsHost() override;
++
++  // MessageCenterObserver:
++  void OnNotificationRemoved(const std::string& notification_id,
++                             bool by_user) override;
++  void OnNotificationClicked(
++      const std::string& notification_id,
++      const std::optional<int>& button_index,
++      const std::optional<std::u16string>& reply) override;
++
++ private:
++  class FreedesktopNotificationsHostService;
++
++  explicit FreedesktopNotificationsHost(scoped_refptr<dbus::Bus> bus);
++
++  void EmitActionInvoked(uint32_t id, const std::string& action_id);
++  void EmitNotificationClosed(uint32_t id, int32_t reason);
++  std::optional<uint32_t> ParseId(const std::string& id);
++
++  // `bus_` is declared first so it is destroyed after the service that
++  // references it.
++  scoped_refptr<dbus::Bus> bus_;
++  std::unique_ptr<CrosDBusService> service_;
++  scoped_refptr<dbus::ExportedObject> exported_object_;
++  std::map<std::string, std::vector<std::string>> actions_by_id_;
++  uint32_t next_id_ = 1;
++  base::WeakPtrFactory<FreedesktopNotificationsHost> weak_ptr_factory_{this};
++};
++
++}  // namespace ash
++
++#endif  // ASH_SYSTEM_NOTIFICATION_CENTER_FREEDESKTOP_NOTIFICATIONS_HOST_H_
+--- /dev/null
++++ b/ash/system/notification_center/freedesktop_notifications_host.cc
+@@ -0,0 +1,432 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "ash/system/notification_center/freedesktop_notifications_host.h"
++
++#include <limits>
++#include <utility>
++
++#include "base/functional/bind.h"
++#include "base/logging.h"
++#include "base/strings/string_number_conversions.h"
++#include "base/strings/string_split.h"
++#include "base/strings/utf_string_conversions.h"
++#include "base/files/file_util.h"
++#include "chromeos/ash/components/dbus/services/cros_dbus_service.h"
++#include "dbus/bus.h"
++#include "dbus/exported_object.h"
++#include "dbus/message.h"
++#include "ui/message_center/message_center.h"  // IWYU pragma: keep
++#include "ui/message_center/message_center_observer.h"  // IWYU pragma: keep
++#include "ui/message_center/public/cpp/notification.h"
++#include "ui/message_center/public/cpp/notification_types.h"
++#include "ui/message_center/public/cpp/notifier_id.h"
++#include "ui/base/models/image_model.h"
++#include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/image/image_skia.h"
++#include "third_party/skia/include/core/SkBitmap.h"
++#include "url/gurl.h"
++
++namespace ash {
++namespace {
++
++constexpr char kFdNotificationsInterface[] = "org.freedesktop.Notifications";
++constexpr char kFdNotificationsServiceName[] = "org.freedesktop.Notifications";
++constexpr char kFdNotificationsObjectPath[] = "/org/freedesktop/Notifications";
++
++// Freedesktop urgency values, mapped onto message_center's severity scale.
++constexpr int kFdUrgencyLow = 0;
++constexpr int kFdUrgencyNormal = 1;
++constexpr int kFdUrgencyHigh = 2;
++
++// ---------------------------------------------------------------------------
++// Icon loading: absolute paths are loaded directly; themed names are searched
++// under $XDG_DATA_DIRS.
++// ---------------------------------------------------------------------------
++
++std::optional<gfx::Image> LoadImageFromPath(const base::FilePath& path) {
++  std::string data;
++  if (!base::ReadFileToString(path, &data)) {
++    return std::nullopt;
++  }
++  SkBitmap bitmap = gfx::PngCodec::Decode(base::as_bytes(base::span(data)));
++  if (bitmap.empty()) {
++    return std::nullopt;
++  }
++  return gfx::Image::CreateFrom1xBitmap(bitmap);
++}
++
++std::optional<base::FilePath> FindXdgIconFile(const std::string& name) {
++  std::vector<base::FilePath> roots;
++  const char* xdg_data_dirs = std::getenv("XDG_DATA_DIRS");
++  if (xdg_data_dirs && *xdg_data_dirs) {
++    for (const auto& dir : base::SplitString(
++             xdg_data_dirs, ":", base::TRIM_WHITESPACE,
++             base::SPLIT_WANT_NONEMPTY)) {
++      roots.emplace_back(dir);
++    }
++  }
++  if (roots.empty()) {
++    roots.emplace_back("/usr/share");
++    roots.emplace_back("/usr/local/share");
++  }
++  const char* home = std::getenv("HOME");
++  if (home) {
++    roots.emplace_back(std::string(home) + "/.local/share");
++  }
++  for (const base::FilePath& root : roots) {
++    for (const char* ext : {".png", ".svg", ".xpm"}) {
++      const base::FilePath candidate = root.Append(base::FilePath("icons"))
++                                           .Append(base::FilePath(name + ext));
++      if (base::PathExists(candidate)) {
++        return candidate;
++      }
++    }
++  }
++  return std::nullopt;
++}
++
++std::optional<gfx::Image> LoadAppIcon(const std::string& app_icon) {
++  if (app_icon.empty()) {
++    return std::nullopt;
++  }
++  const base::FilePath path(app_icon);
++  if (path.IsAbsolute()) {
++    return base::PathExists(path) ? LoadImageFromPath(path) : std::nullopt;
++  }
++  const auto file = FindXdgIconFile(app_icon);
++  return file ? LoadImageFromPath(*file) : std::nullopt;
++}
++
++}  // namespace
++
++// ---------------------------------------------------------------------------
++// FreedesktopNotificationsHost::FreedesktopNotificationsHostService
++// ---------------------------------------------------------------------------
++
++class FreedesktopNotificationsHost::FreedesktopNotificationsHostService
++    : public CrosDBusService::ServiceProviderInterface {
++ public:
++  explicit FreedesktopNotificationsHostService(
++      base::WeakPtr<FreedesktopNotificationsHost> host)
++      : host_(std::move(host)) {}
++
++  void Start(scoped_refptr<dbus::ExportedObject> exported_object) override {
++    auto* host = host_.get();
++    if (host) {
++      host->exported_object_ = exported_object;
++    }
++    exported_object->ExportMethod(
++        kFdNotificationsInterface, "GetCapabilities",
++        base::BindRepeating(&FreedesktopNotificationsHostService::GetCapabilities,
++                            host_),
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
++                        base::Unretained(this)));
++    exported_object->ExportMethod(
++        kFdNotificationsInterface, "Notify",
++        base::BindRepeating(&FreedesktopNotificationsHostService::OnNotify,
++                            host_),
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
++                        base::Unretained(this)));
++    exported_object->ExportMethod(
++        kFdNotificationsInterface, "CloseNotification",
++        base::BindRepeating(&FreedesktopNotificationsHostService::CloseNotification,
++                            host_),
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
++                        base::Unretained(this)));
++    exported_object->ExportMethod(
++        kFdNotificationsInterface, "GetServerInformation",
++        base::BindRepeating(&FreedesktopNotificationsHostService::GetServerInformation,
++                            host_),
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
++                        base::Unretained(this)));
++  }
++
++ private:
++  static void OnExported(const std::string& interface_name,
++                         const std::string& method_name,
++                         bool success) {
++    if (!success) {
++      LOG(ERROR) << "Failed to export " << interface_name << "."
++                 << method_name;
++    }
++  }
++
++  static void GetCapabilities(base::WeakPtr<FreedesktopNotificationsHost>,
++                              dbus::MethodCall* call,
++                              dbus::ExportedObject::ResponseSender sender) {
++    auto response = dbus::Response::FromMethodCall(call);
++    dbus::MessageWriter writer(response.get());
++    writer.AppendArrayOfStrings({"actions", "body", "body-hyperlinks",
++                                 "body-images", "icon-theme", "sound"});
++    std::move(sender).Run(std::move(response));
++  }
++
++  static void GetServerInformation(base::WeakPtr<FreedesktopNotificationsHost>,
++                                   dbus::MethodCall* call,
++                                   dbus::ExportedObject::ResponseSender sender) {
++    auto response = dbus::Response::FromMethodCall(call);
++    dbus::MessageWriter writer(response.get());
++    writer.AppendString("Chrome OS");
++    writer.AppendString("Chromium OS");
++    writer.AppendString("0");
++    writer.AppendString("1.2");
++    std::move(sender).Run(std::move(response));
++  }
++
++  static void OnNotify(base::WeakPtr<FreedesktopNotificationsHost> host,
++                       dbus::MethodCall* call,
++                       dbus::ExportedObject::ResponseSender sender) {
++    auto* host_ptr = host.get();
++    uint32_t id = 0;
++    if (host_ptr) {
++      id = host_ptr->OnNotify(call);
++    }
++    auto response = dbus::Response::FromMethodCall(call);
++    dbus::MessageWriter writer(response.get());
++    writer.AppendUint32(id);
++    std::move(sender).Run(std::move(response));
++  }
++
++  static void CloseNotification(base::WeakPtr<FreedesktopNotificationsHost>,
++                                dbus::MethodCall* call,
++                                dbus::ExportedObject::ResponseSender sender) {
++    auto* mc = message_center::MessageCenter::Get();
++    uint32_t id = 0;
++    dbus::MessageReader reader(call);
++    reader.PopUint32(&id);
++    if (mc) {
++      mc->RemoveNotification(std::to_string(id), /*by_user=*/false);
++    }
++    std::move(sender).Run(dbus::Response::FromMethodCall(call));
++  }
++
++  base::WeakPtr<FreedesktopNotificationsHost> host_;
++};
++
++// ---------------------------------------------------------------------------
++// FreedesktopNotificationsHost
++// ---------------------------------------------------------------------------
++
++std::unique_ptr<FreedesktopNotificationsHost>
++FreedesktopNotificationsHost::Create() {
++  dbus::Bus::Options options;
++  options.bus_type = dbus::Bus::SESSION;
++  options.connection_type = dbus::Bus::PRIVATE;
++  auto host = std::unique_ptr<FreedesktopNotificationsHost>(
++      new FreedesktopNotificationsHost(
++          base::MakeRefCounted<dbus::Bus>(std::move(options))));
++  if (auto* mc = message_center::MessageCenter::Get()) {
++    mc->AddObserver(host.get());
++  }
++  host->service_ = CrosDBusService::Create(
++      host->bus_.get(), kFdNotificationsServiceName,
++      dbus::ObjectPath(kFdNotificationsObjectPath),
++      CrosDBusService::CreateServiceProviderList(
++          std::make_unique<FreedesktopNotificationsHostService>(
++              host->GetWeakPtr())));
++  return host;
++}
++
++FreedesktopNotificationsHost::FreedesktopNotificationsHost(
++    scoped_refptr<dbus::Bus> bus)
++    : bus_(std::move(bus)) {}
++
++FreedesktopNotificationsHost::~FreedesktopNotificationsHost() {
++  service_.reset();
++  if (auto* mc = message_center::MessageCenter::Get()) {
++    mc->RemoveObserver(this);
++  }
++}
++
++void FreedesktopNotificationsHost::OnNotificationRemoved(
++    const std::string& notification_id,
++    bool by_user) {
++  actions_by_id_.erase(notification_id);
++  if (auto id = ParseId(notification_id)) {
++    EmitNotificationClosed(*id, /*reason=*/1);
++  }
++}
++
++void FreedesktopNotificationsHost::OnNotificationClicked(
++    const std::string& notification_id,
++    const std::optional<int>& button_index,
++    const std::optional<std::u16string>& reply) {
++  if (!button_index.has_value()) {
++    return;
++  }
++  auto it = actions_by_id_.find(notification_id);
++  if (it == actions_by_id_.end() ||
++      button_index.value() >= static_cast<int>(it->second.size())) {
++    return;
++  }
++  const uint32_t id = ParseId(notification_id).value_or(0);
++  EmitActionInvoked(id, it->second[button_index.value()]);
++}
++
++void FreedesktopNotificationsHost::EmitActionInvoked(
++    uint32_t id,
++    const std::string& action_id) {
++  if (!exported_object_) {
++    return;
++  }
++  dbus::Signal signal(kFdNotificationsInterface, "ActionInvoked");
++  dbus::MessageWriter writer(&signal);
++  writer.AppendUint32(id);
++  writer.AppendString(action_id);
++  exported_object_->SendSignal(&signal);
++}
++
++void FreedesktopNotificationsHost::EmitNotificationClosed(uint32_t id,
++                                                          int32_t reason) {
++  if (!exported_object_) {
++    return;
++  }
++  dbus::Signal signal(kFdNotificationsInterface, "NotificationClosed");
++  dbus::MessageWriter writer(&signal);
++  writer.AppendUint32(id);
++  writer.AppendInt32(reason);
++  exported_object_->SendSignal(&signal);
++}
++
++std::optional<uint32_t> FreedesktopNotificationsHost::ParseId(
++    const std::string& id) {
++  uint64_t value = 0;
++  if (!base::StringToUint64(id, &value) ||
++      value > std::numeric_limits<uint32_t>::max()) {
++    return std::nullopt;
++  }
++  return static_cast<uint32_t>(value);
++}
++
++uint32_t FreedesktopNotificationsHost::OnNotify(dbus::MethodCall* call) {
++  auto* mc = message_center::MessageCenter::Get();
++  dbus::MessageReader reader(call);
++  std::string app_name, app_icon, summary, body;
++  uint32_t replaces_id = 0;
++  int32_t expire_timeout = -1;
++  reader.PopString(&app_name);
++  reader.PopUint32(&replaces_id);
++  reader.PopString(&app_icon);
++  reader.PopString(&summary);
++  reader.PopString(&body);
++
++  std::vector<message_center::ButtonInfo> buttons;
++  std::vector<std::string> action_ids;
++  gfx::Image image;
++  int urgency = kFdUrgencyNormal;
++
++  dbus::MessageReader actions_reader(nullptr);
++  if (reader.PopArray(&actions_reader)) {
++    while (actions_reader.HasMoreData()) {
++      dbus::MessageReader entry_reader(nullptr);
++      if (!actions_reader.PopStruct(&entry_reader)) {
++        break;
++      }
++      std::string action_id, label;
++      entry_reader.PopString(&action_id);
++      entry_reader.PopString(&label);
++      action_ids.push_back(action_id);
++      buttons.emplace_back(base::UTF8ToUTF16(label));
++    }
++  }
++
++  dbus::MessageReader hints_reader(nullptr);
++  if (reader.PopArray(&hints_reader)) {
++    while (hints_reader.HasMoreData()) {
++      dbus::MessageReader entry_reader(nullptr);
++      if (!hints_reader.PopDictEntry(&entry_reader)) {
++        break;
++      }
++      std::string key;
++      if (!entry_reader.PopString(&key)) {
++        break;
++      }
++      dbus::MessageReader value_reader(nullptr);
++      if (!entry_reader.PopVariant(&value_reader)) {
++        continue;
++      }
++      if (key == "urgency") {
++        int32_t u = 0;
++        if (value_reader.PopVariantOfInt32(&u)) {
++          urgency = u;
++        } else {
++          uint8_t ub = 0;
++          if (value_reader.PopVariantOfByte(&ub)) {
++            urgency = ub;
++          }
++        }
++      } else if (key == "image-data") {
++        dbus::MessageReader struct_reader(nullptr);
++        if (value_reader.PopStruct(&struct_reader)) {
++          int32_t width = 0, height = 0, rowstride = 0, bits = 0;
++          int32_t alpha_bits = 0;
++          bool has_alpha = false;
++          base::span<const uint8_t> pixels;
++          if (struct_reader.PopInt32(&width) &&
++              struct_reader.PopInt32(&height) &&
++              struct_reader.PopInt32(&rowstride) &&
++              struct_reader.PopBool(&has_alpha) &&
++              struct_reader.PopByte(&bits) &&
++              struct_reader.PopByte(&alpha_bits) &&
++              struct_reader.PopArrayOfBytes(&pixels) &&
++              width > 0 && height > 0) {
++            SkBitmap bitmap;
++            bitmap.setInfo(SkImageInfo::Make(
++                width, height, kN32_SkColorType, kPremul_SkAlphaType));
++            if (bitmap.tryAllocPixels()) {
++              const int row_bytes = width * 4;
++              for (int y = 0; y < height; ++y) {
++                const int src_offset = y * rowstride;
++                if (src_offset + row_bytes >
++                    static_cast<int>(pixels.size())) {
++                  break;
++                }
++                memcpy(static_cast<uint8_t*>(bitmap.getPixels()) +
++                           y * bitmap.rowBytes(),
++                       pixels.data() + src_offset, row_bytes);
++              }
++              image = gfx::Image::CreateFrom1xBitmap(bitmap);
++            }
++          }
++        }
++      }
++    }
++  }
++  reader.PopInt32(&expire_timeout);
++
++  const std::string id_str =
++      replaces_id != 0 ? std::to_string(replaces_id)
++                       : std::to_string(next_id_++);
++  const uint32_t id = static_cast<uint32_t>(std::stoul(id_str));
++  if (mc) {
++    auto notification = std::make_unique<message_center::Notification>(
++        message_center::NOTIFICATION_TYPE_SIMPLE, id_str,
++        base::UTF8ToUTF16(summary), base::UTF8ToUTF16(body),
++        ui::ImageModel::FromImage(image), base::UTF8ToUTF16(app_name),
++        GURL(),
++        message_center::NotifierId(message_center::NotifierType::APPLICATION,
++                                   app_name),
++        message_center::RichNotificationData(), nullptr);
++    if (!buttons.empty()) {
++      notification->set_buttons(buttons);
++    }
++    if (!image.isNull()) {
++      notification->SetImage(image);
++    }
++    if (urgency >= kFdUrgencyHigh) {
++      notification->SetSystemPriority();
++    }
++    notification->set_never_timeout(expire_timeout < 0);
++    if (replaces_id != 0) {
++      mc->UpdateNotification(id_str, std::move(notification));
++    } else {
++      actions_by_id_[id_str] = action_ids;
++      mc->AddNotification(std::move(notification));
++    }
++  }
++  return id;
++}
++
++}  // namespace ash
+--- a/ash/shell.h
++++ b/ash/shell.h
+@@ -245,6 +245,7 @@
+ class ShellDelegate;
+ struct ShellInitParams;
+ class SniTrayHost;
++class FreedesktopNotificationsHost;
+ class ShellObserver;
+ class ShortcutInputHandler;
+ class ShutdownControllerImpl;
+@@ -1054,6 +1055,8 @@
+   // SNI tray host; third-party app indicators mount status tray icons through
+   // the org.kde.StatusNotifierWatcher service.
+   std::unique_ptr<SniTrayHost> sni_tray_host_;
++  // Freedesktop Notifications host (org.freedesktop.Notifications).
++  std::unique_ptr<FreedesktopNotificationsHost> freesktop_notifications_host_;
+   std::unique_ptr<AudioEffectsController> audio_effects_controller_;
+   std::unique_ptr<AutozoomControllerImpl> autozoom_controller_;
+   std::unique_ptr<BacklightsForcedOffSetter> backlights_forced_off_setter_;
+--- a/ash/shell.cc
++++ b/ash/shell.cc
+@@ -197,6 +197,7 @@
+ #include "ash/system/toast/anchored_nudge_manager_impl.h"
+ #include "ash/system/toast/system_nudge_pause_manager_impl.h"
+ #include "ash/system/toast/toast_manager_impl.h"
++#include "ash/system/notification_center/freedesktop_notifications_host.h"
+ #include "ash/system/tray/sni_tray_host.h"
+ #include "ash/system/tray/system_tray_notifier.h"
+ #include "ash/system/usb_peripheral/usb_peripheral_notification_controller.h"
+@@ -1917,6 +1918,9 @@
+   // can register and mount status tray icons.
+   sni_tray_host_ = SniTrayHost::Create();
+ 
++  // Register the Freedesktop Notifications host (org.freedesktop.Notifications).
++  freesktop_notifications_host_ = FreedesktopNotificationsHost::Create();
++
+   tab_strip_delegate_ = shell_delegate_->CreateTabStripDelegate();
+ }
+ 
+--- a/ash/BUILD.gn
++++ b/ash/BUILD.gn
+@@ -2154,6 +2154,8 @@
+     "system/notification_center/ash_notification_control_button_factory.h",
+     "system/notification_center/ash_notification_drag_controller.cc",
+     "system/notification_center/ash_notification_drag_controller.h",
++    "system/notification_center/freedesktop_notifications_host.cc",
++    "system/notification_center/freedesktop_notifications_host.h",
+     "system/notification_center/fullscreen_notification_blocker.cc",
+     "system/notification_center/fullscreen_notification_blocker.h",
+     "system/notification_center/inactive_user_notification_blocker.cc",

@@ -1,0 +1,146 @@
+--- a/ash/constants/ash_switches.h
++++ b/ash/constants/ash_switches.h
+@@ -261,6 +261,9 @@
+ // the left side of the display.
+ inline constexpr char kAshPowerButtonPosition[] = "ash-power-button-position";
+ 
++// Shell-only mode: no built-in Chrome browser window is restored on startup.
++inline constexpr char kAshShellOnly[] = "ash-shell-only";
++
+ // The physical position info of the side volume button while in landscape
+ // primary screen orientation. The value is a JSON object containing a "region"
+ // property with the value "keyboard", "screen" and a "side" property with the
+--- a/chrome/browser/sessions/session_restore.cc
++++ b/chrome/browser/sessions/session_restore.cc
+@@ -125,6 +125,7 @@
+ 
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "ash/constants/ash_features.h"
++#include "ash/constants/ash_switches.h"
+ #include "ash/metrics/login_unlock_throughput_recorder.h"
+ #include "ash/shell.h"
+ #include "chrome/browser/ash/boot_times_recorder/boot_times_recorder.h"
+@@ -1451,6 +1452,11 @@
+   // Appends the urls in |startup_tabs| to |browser|.
+   void AppendURLsToBrowser(BrowserWindowInterface* browser,
+                            const StartupTabs& startup_tabs) {
++  // Shell-only mode: never restore the built-in Chrome browser on startup.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          ash::switches::kAshShellOnly)) {
++    return;
++  }
+     bool is_first_tab = true;
+     for (const auto& startup_tab : startup_tabs) {
+       const GURL& url = startup_tab.url;
+@@ -1480,6 +1486,11 @@
+   BrowserWindowInterface* OpenStartupUrls(
+       BrowserWindowInterface* last_normal_browser,
+       const StartupTabs& startup_tabs) {
++  // Shell-only mode: never restore the built-in Chrome browser on startup.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          ash::switches::kAshShellOnly)) {
++    return nullptr;
++  }
+     BrowserWindowInterface* browser_to_activate = last_normal_browser;
+     StartupTabs normal_startup_tabs, startup_tabs_from_last_and_urls_pref;
+     for (const StartupTab& startup_tab : startup_tabs) {
+@@ -1631,6 +1642,11 @@
+     BrowserWindowInterface* browser,
+     SessionRestore::BehaviorBitmask behavior,
+     const StartupTabs& startup_tabs) {
++  // Shell-only mode: never restore the built-in Chrome browser on startup.
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          ash::switches::kAshShellOnly)) {
++    return nullptr;
++  }
+ #if DCHECK_IS_ON()
+   // Profiles that are locked because they require signin should not be
+   // restored.
+--- a/chrome/browser/ui/ash/shelf/chrome_shelf_controller.cc
++++ b/chrome/browser/ui/ash/shelf/chrome_shelf_controller.cc
+@@ -29,6 +29,10 @@
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/strings/pattern.h"
++#include <cstdlib>
++
++#include "base/files/file_util.h"
++#include "base/strings/string_split.h" 
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+@@ -1590,7 +1594,41 @@
+   return item->id;
+ }
+ 
++// Returns true when an external "chromium.desktop" application exists in the
++// XDG application dirs (plus /usr/share/applications); the internal Chromium
++// entry (which lives at /usr/share/applications/chromium.desktop) is skipped.
++bool IsExternalChromiumDesktopPresent() {
++  static constexpr char kInternalChromiumDesktop[] =
++      "/usr/share/applications/chromium.desktop";
++  std::vector<base::FilePath> dirs;
++  const char* xdg_data_dirs = std::getenv("XDG_DATA_DIRS");
++  if (xdg_data_dirs && *xdg_data_dirs) {
++    for (const auto& dir :
++         base::SplitString(xdg_data_dirs, ":", base::TRIM_WHITESPACE,
++                           base::SPLIT_WANT_NONEMPTY)) {
++      dirs.emplace_back(base::FilePath(dir));
++    }
++  }
++  dirs.emplace_back(base::FilePath("/usr/share/applications"));
++  for (const base::FilePath& dir : dirs) {
++    const base::FilePath candidate =
++        dir.Append(base::FilePath("chromium.desktop"));
++    if (candidate == base::FilePath(kInternalChromiumDesktop)) {
++      continue;
++    }
++    if (base::PathExists(candidate)) {
++      return true;
++    }
++  }
++  return false;
++}
++
+ void ChromeShelfController::CreateBrowserShortcutItem() {
++  if (IsExternalChromiumDesktopPresent()) {
++    // An external Chromium is installed; do not pin the internal browser
++    // shortcut.
++    return;
++  }
+   TRACE_EVENT0("ui", "ChromeShelfController::CreateBrowserShortcutItem");
+   // Do not sync the pin position of the browser shortcut item yet; its initial
+   // position before prefs have loaded is unimportant and the sync service may
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -13,6 +13,11 @@
+ #include <variant>
+ #include <vector>
+ 
++#if BUILDFLAG(IS_CHROMEOS)
++#include "ash/constants/ash_switches.h"
++#endif
++#include "base/process/launch.h" 
++
+ #include "base/check.h"
+ #include "base/check_deref.h"
+ #include "base/command_line.h"
+@@ -1235,6 +1240,18 @@
+       ui::PageTransitionFromInt(ui::PAGE_TRANSITION_AUTO_BOOKMARK |
+                                 ui::PAGE_TRANSITION_HOME_PAGE));
+   params.extra_headers = extra_headers;
++  #if BUILDFLAG(IS_CHROMEOS)
++  if (base::CommandLine::ForCurrentProcess()->HasSwitch(
++          ash::switches::kAshShellOnly) &&
++      !(url.spec().rfind("chrome://os-settings", 0) == 0 ||
++        url.spec().rfind("chrome://file-manager", 0) == 0)) {
++    // Shell-only mode: route external URL/browser opens to xdg-open
++    // (ChromeOS configures xdg-open to
++    // /usr/bin/chromium --ozone-platform=wayland).
++    base::LaunchProcess({"xdg-open", url.spec()}, base::LaunchOptions());
++    return;
++  }
++#endif
+   browser->OpenURL(params, /*navigation_handle_callback=*/{});
+ }
+ 

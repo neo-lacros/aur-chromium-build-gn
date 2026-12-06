@@ -1,0 +1,61 @@
+--- a/ui/display/manager/display_configurator.cc	2026-11-21 23:56:21.443202778 +0700
++++ b/ui/display/manager/display_configurator.cc	2026-11-26 15:21:53.949756123 +0700
+@@ -517,7 +517,10 @@
+     : state_controller_(nullptr),
+       mirroring_controller_(nullptr),
+       is_panel_fitting_enabled_(false),
+-      configure_displays_(base::SysInfo::IsRunningOnChromeOS()),
++      configure_displays_(
++          base::SysInfo::IsRunningOnChromeOS() ||
++          base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++              "ozone-platform") == "drm"),
+       current_display_state_(MULTIPLE_DISPLAY_STATE_INVALID),
+       current_power_state_(chromeos::DISPLAY_POWER_ALL_ON),
+       requested_display_state_(MULTIPLE_DISPLAY_STATE_INVALID),
+--- a/ui/display/manager/display_manager.cc	2026-11-21 23:56:21.444202783 +0700
++++ b/ui/display/manager/display_manager.cc	2026-11-26 15:21:53.950116923 +0700
+@@ -467,7 +467,10 @@
+ 
+ DisplayManager::DisplayManager(std::unique_ptr<Screen> screen)
+     : screen_(std::move(screen)), layout_store_(new DisplayLayoutStore) {
+-  SetConfigureDisplays(base::SysInfo::IsRunningOnChromeOS());
++  SetConfigureDisplays(
++      base::SysInfo::IsRunningOnChromeOS() ||
++      base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++          "ozone-platform") == "drm");
+   change_display_upon_host_resize_ = !configure_displays_;
+   unified_desktop_enabled_ = base::CommandLine::ForCurrentProcess()->HasSwitch(
+       ::switches::kEnableUnifiedDesktop);
+--- a/ui/ozone/platform/drm/host/drm_display_host_manager.cc	2026-11-26 15:21:53.867373831 +0700
++++ b/ui/ozone/platform/drm/host/drm_display_host_manager.cc	2026-11-26 15:21:53.950312759 +0700
+@@ -458,8 +458,9 @@
+ }
+ 
+ void DrmDisplayHostManager::RemoveDelegate(DrmNativeDisplayDelegate* delegate) {
+-  CHECK_EQ(delegate_, delegate, base::NotFatalUntil::M163);
+-  delegate_ = nullptr;
++  if (delegate_ == delegate) {
++    delegate_ = nullptr;
++  }
+ }
+ 
+ void DrmDisplayHostManager::TakeDisplayControl(
+--- a/ui/gl/init/gl_display_initializer.cc	2026-11-21 23:56:21.756204243 +0700
++++ b/ui/gl/init/gl_display_initializer.cc	2026-11-26 15:21:53.950439631 +0700
+@@ -112,8 +112,14 @@
+       // Don't request desktopGL on android
+       AddInitDisplay(init_displays, ANGLE_OPENGLES);
+ #else
+-      AddInitDisplay(init_displays, ANGLE_OPENGL);
+-      AddInitDisplay(init_displays, ANGLE_OPENGLES);
++      if (supports_angle_opengl_egl &&
++          command_line->GetSwitchValueASCII("ozone-platform") == "drm") {
++        AddInitDisplay(init_displays, ANGLE_OPENGLES_EGL);
++        AddInitDisplay(init_displays, ANGLE_OPENGL_EGL);
++      } else {
++        AddInitDisplay(init_displays, ANGLE_OPENGL);
++        AddInitDisplay(init_displays, ANGLE_OPENGLES);
++      }
+ #endif  // BUILDFLAG(IS_ANDROID)
+     } else {
+       if (requested_renderer == kANGLEImplementationOpenGLName) {

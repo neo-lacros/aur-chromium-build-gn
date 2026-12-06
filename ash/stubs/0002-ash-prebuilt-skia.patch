@@ -1,6 +1,6 @@
 --- a/skia/BUILD.gn
 +++ b/skia/BUILD.gn
-@@ -248,6 +248,81 @@
+@@ -248,6 +248,84 @@
    public += skia_encode_rust_png_public
  }
  
@@ -19,6 +19,9 @@
 +      "//",
 +      "//base/allocator/partition_allocator/src",
 +      "//buildtools/third_party/libc++",
++      "/opt/crubit/lib",
++      "/opt/crubit/lib/third_party",
++      "/opt/crubit/lib/third_party/crubit",
 +      "/usr/include/chromium-ash-gen",
 +      "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
 +      "/usr/include/chromium-ash-gen/third_party/perfetto",

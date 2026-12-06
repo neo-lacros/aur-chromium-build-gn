@@ -1,0 +1,629 @@
+--- a/ash/webui/annotator/BUILD.gn
++++ b/ash/webui/annotator/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Projector App is ChromeOS only")
+ 
+-static_library("annotator") {
++component("annotator") {
++  output_name = "ash_webui_annotator"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "annotations_overlay_view_impl.cc",
+     "annotations_overlay_view_impl.h",
+--- a/ash/webui/boca_receiver_app_ui/BUILD.gn
++++ b/ash/webui/boca_receiver_app_ui/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Boca Receiver App is ChromeOS only")
+ 
+-static_library("boca_receiver_app_ui") {
++component("boca_receiver_app_ui") {
++  output_name = "ash_webui_boca_receiver_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "audio_packet_converter.cc",
+     "audio_packet_converter.h",
+--- a/ash/webui/boca_ui/BUILD.gn
++++ b/ash/webui/boca_ui/BUILD.gn
+@@ -11,7 +11,10 @@
+ 
+ assert(is_chromeos, "Boca App is ChromeOS only")
+ 
+-static_library("boca_ui") {
++component("boca_ui") {
++  output_name = "ash_webui_boca_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "boca_app_page_handler.cc",
+     "boca_app_page_handler.h",
+--- a/ash/webui/camera_app_ui/BUILD.gn
++++ b/ash/webui/camera_app_ui/BUILD.gn
+@@ -12,7 +12,10 @@
+ 
+ assert(is_chromeos, "Camera App is ChromeOS only")
+ 
+-static_library("camera_app_ui") {
++component("camera_app_ui") {
++  output_name = "ash_webui_camera_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "camera_app_helper_impl.cc",
+     "camera_app_helper_impl.h",
+--- a/ash/webui/color_internals/BUILD.gn
++++ b/ash/webui/color_internals/BUILD.gn
+@@ -7,7 +7,10 @@
+ 
+ assert(is_chromeos, "Color Internals is ChromeOS only")
+ 
+-static_library("color_internals") {
++component("color_internals") {
++  output_name = "ash_webui_color_internals"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "color_internals_ui.cc",
+     "color_internals_ui.h",
+--- a/ash/webui/common/BUILD.gn
++++ b/ash/webui/common/BUILD.gn
+@@ -7,7 +7,10 @@
+ static_library("common") {
+ }
+ 
+-static_library("keyboard_diagram_strings") {
++component("keyboard_diagram_strings") {
++  output_name = "ash_webui_common_keyboard_diagram_strings"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "keyboard_diagram_strings.cc",
+     "keyboard_diagram_strings.h",
+@@ -20,7 +23,10 @@
+   ]
+ }
+ 
+-static_library("shortcut_input_key_strings") {
++component("shortcut_input_key_strings") {
++  output_name = "ash_webui_common_shortcut_input_key_strings"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "shortcut_input_key_strings.cc",
+     "shortcut_input_key_strings.h",
+--- a/ash/webui/common/backend/BUILD.gn
++++ b/ash/webui/common/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_common_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "accelerator_fetcher.cc",
+     "accelerator_fetcher.h",
+--- a/ash/webui/connectivity_diagnostics/BUILD.gn
++++ b/ash/webui/connectivity_diagnostics/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("connectivity_diagnostics") {
++component("connectivity_diagnostics") {
++  output_name = "ash_webui_connectivity_diagnostics"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "connectivity_diagnostics_ui.cc",
+     "connectivity_diagnostics_ui.h",
+--- a/ash/webui/demo_mode_app_ui/BUILD.gn
++++ b/ash/webui/demo_mode_app_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Demo Mode App is ChromeOS only")
+ 
+-static_library("demo_mode_app_ui") {
++component("demo_mode_app_ui") {
++  output_name = "ash_webui_demo_mode_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "demo_mode_app_delegate.h",
+     "demo_mode_app_untrusted_ui.cc",
+--- a/ash/webui/diagnostics_ui/BUILD.gn
++++ b/ash/webui/diagnostics_ui/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Diagnostics App is ChromeOS only")
+ 
+-static_library("diagnostics_ui") {
++component("diagnostics_ui") {
++  output_name = "ash_webui_diagnostics_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "diagnostics_metrics.cc",
+     "diagnostics_metrics.h",
+--- a/ash/webui/diagnostics_ui/backend/BUILD.gn
++++ b/ash/webui/diagnostics_ui/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_diagnostics_ui_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "common/histogram_util.cc",
+     "common/histogram_util.h",
+--- a/ash/webui/eche_app_ui/BUILD.gn
++++ b/ash/webui/eche_app_ui/BUILD.gn
+@@ -13,7 +13,10 @@
+ preprocess_mojo_manifest = "preprocessed_mojo_manifest.json"
+ preprocess_folder = "preprocessed"
+ 
+-static_library("eche_app_ui_pref") {
++component("eche_app_ui_pref") {
++  output_name = "ash_webui_eche_app_ui_eche_app_ui_pref"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "pref_names.cc",
+     "pref_names.h",
+@@ -22,14 +25,20 @@
+   deps = [ "//base" ]
+ }
+ 
+-static_library("feature_status") {
++component("feature_status") {
++  output_name = "ash_webui_eche_app_ui_feature_status"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "feature_status.cc",
+     "feature_status.h",
+   ]
+ }
+ 
+-static_library("eche_connection_status") {
++component("eche_connection_status") {
++  output_name = "ash_webui_eche_app_ui_eche_connection_status"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "eche_connection_status_handler.cc",
+     "eche_connection_status_handler.h",
+@@ -44,7 +53,10 @@
+   ]
+ }
+ 
+-static_library("system_info_provider") {
++component("system_info_provider") {
++  output_name = "ash_webui_eche_app_ui_system_info_provider"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "system_info.cc",
+     "system_info.h",
+@@ -62,7 +74,10 @@
+   ]
+ }
+ 
+-static_library("eche_app_ui") {
++component("eche_app_ui") {
++  output_name = "ash_webui_eche_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "accessibility_provider.cc",
+     "accessibility_provider.h",
+--- a/ash/webui/file_manager/BUILD.gn
++++ b/ash/webui/file_manager/BUILD.gn
+@@ -8,7 +8,10 @@
+   sources = [ "url_constants.h" ]
+ }
+ 
+-static_library("file_manager_untrusted_ui") {
++component("file_manager_untrusted_ui") {
++  output_name = "ash_webui_file_manager_file_manager_untrusted_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "file_manager_untrusted_ui.cc",
+     "file_manager_untrusted_ui.h",
+@@ -24,7 +27,10 @@
+   ]
+ }
+ 
+-static_library("file_manager_ui") {
++component("file_manager_ui") {
++  output_name = "ash_webui_file_manager_file_manager_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "file_manager_page_handler.cc",
+     "file_manager_page_handler.h",
+--- a/ash/webui/files_internals/BUILD.gn
++++ b/ash/webui/files_internals/BUILD.gn
+@@ -8,7 +8,10 @@
+ 
+ assert(is_chromeos, "Files Internals is ChromeOS only")
+ 
+-static_library("files_internals") {
++component("files_internals") {
++  output_name = "ash_webui_files_internals"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "files_internals_page_handler.cc",
+     "files_internals_page_handler.h",
+--- a/ash/webui/firmware_update_ui/BUILD.gn
++++ b/ash/webui/firmware_update_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Firware update App is ChromeOS only")
+ 
+-static_library("firmware_update_ui") {
++component("firmware_update_ui") {
++  output_name = "ash_webui_firmware_update_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "firmware_update_app_ui.cc",
+     "firmware_update_app_ui.h",
+--- a/ash/webui/focus_mode/BUILD.gn
++++ b/ash/webui/focus_mode/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Focus Mode is ChromeOS only")
+ 
+-static_library("focus_mode") {
++component("focus_mode") {
++  output_name = "ash_webui_focus_mode"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "focus_mode_ui.cc",
+     "focus_mode_ui.h",
+--- a/ash/webui/graduation/BUILD.gn
++++ b/ash/webui/graduation/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Graduation is ChromeOS only")
+ 
+-static_library("graduation") {
++component("graduation") {
++  output_name = "ash_webui_graduation"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "graduation_state_tracker.cc",
+     "graduation_state_tracker.h",
+--- a/ash/webui/growth_internals/BUILD.gn
++++ b/ash/webui/growth_internals/BUILD.gn
+@@ -7,7 +7,10 @@
+ 
+ assert(is_chromeos)
+ 
+-static_library("growth_internals") {
++component("growth_internals") {
++  output_name = "ash_webui_growth_internals"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "constants.h",
+     "growth_internals_page_handler.cc",
+--- a/ash/webui/help_app_ui/BUILD.gn
++++ b/ash/webui/help_app_ui/BUILD.gn
+@@ -9,7 +9,10 @@
+ 
+ assert(is_chromeos, "Help App is ChromeOS only")
+ 
+-static_library("help_app_ui") {
++component("help_app_ui") {
++  output_name = "ash_webui_help_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "help_app_kids_magazine_untrusted_ui.cc",
+     "help_app_kids_magazine_untrusted_ui.h",
+@@ -64,7 +67,10 @@
+   ]
+ }
+ 
+-static_library("help_app_ui_pref") {
++component("help_app_ui_pref") {
++  output_name = "ash_webui_help_app_ui_help_app_ui_pref"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "help_app_prefs.cc",
+     "help_app_prefs.h",
+--- a/ash/webui/media_app_ui/BUILD.gn
++++ b/ash/webui/media_app_ui/BUILD.gn
+@@ -12,7 +12,10 @@
+ 
+ assert(is_chromeos, "Media App is ChromeOS only")
+ 
+-static_library("media_app_ui") {
++component("media_app_ui") {
++  output_name = "ash_webui_media_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "file_system_access_helpers.cc",
+     "file_system_access_helpers.h",
+--- a/ash/webui/multidevice_debug/BUILD.gn
++++ b/ash/webui/multidevice_debug/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Proximity Auth is ChromeOS only")
+ 
+-static_library("multidevice_debug") {
++component("multidevice_debug") {
++  output_name = "ash_webui_multidevice_debug"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "proximity_auth_ui.cc",
+     "proximity_auth_ui.h",
+--- a/ash/webui/os_feedback_ui/BUILD.gn
++++ b/ash/webui/os_feedback_ui/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("os_feedback_ui") {
++component("os_feedback_ui") {
++  output_name = "ash_webui_os_feedback_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "os_feedback_ui.cc",
+     "os_feedback_ui.h",
+--- a/ash/webui/os_feedback_ui/backend/BUILD.gn
++++ b/ash/webui/os_feedback_ui/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_os_feedback_ui_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "feedback_service_provider.cc",
+     "feedback_service_provider.h",
+--- a/ash/webui/personalization_app/BUILD.gn
++++ b/ash/webui/personalization_app/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Personalization App is ChromeOS only")
+ 
+-static_library("personalization_app") {
++component("personalization_app") {
++  output_name = "ash_webui_personalization_app"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "personalization_app_ambient_provider.h",
+     "personalization_app_keyboard_backlight_provider.h",
+--- a/ash/webui/print_management/BUILD.gn
++++ b/ash/webui/print_management/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Print Management is ChromeOS only")
+ 
+-static_library("print_management") {
++component("print_management") {
++  output_name = "ash_webui_print_management"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "print_management_ui.cc",
+     "print_management_ui.h",
+--- a/ash/webui/print_management/backend/BUILD.gn
++++ b/ash/webui/print_management/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_print_management_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "print_management_delegate.h",
+     "print_management_handler.cc",
+--- a/ash/webui/projector_app/BUILD.gn
++++ b/ash/webui/projector_app/BUILD.gn
+@@ -7,7 +7,10 @@
+ 
+ assert(is_chromeos, "Projector App is ChromeOS only")
+ 
+-static_library("projector_app") {
++component("projector_app") {
++  output_name = "ash_webui_projector_app"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "pending_screencast.cc",
+     "pending_screencast.h",
+--- a/ash/webui/recorder_app_ui/BUILD.gn
++++ b/ash/webui/recorder_app_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Recorder app is ChromeOS only")
+ 
+-static_library("recorder_app_ui") {
++component("recorder_app_ui") {
++  output_name = "ash_webui_recorder_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "model_constants.cc",
+     "model_constants.h",
+--- a/ash/webui/sample_system_web_app_ui/BUILD.gn
++++ b/ash/webui/sample_system_web_app_ui/BUILD.gn
+@@ -8,7 +8,10 @@
+ assert(!is_official_build,
+        "Sample System Web App is only built for unofficial builds")
+ 
+-static_library("sample_system_web_app_ui") {
++component("sample_system_web_app_ui") {
++  output_name = "ash_webui_sample_system_web_app_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "sample_page_handler.cc",
+     "sample_page_handler.h",
+--- a/ash/webui/sanitize_ui/BUILD.gn
++++ b/ash/webui/sanitize_ui/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Sanitize App is ChromeOS only")
+ 
+-static_library("sanitize_ui") {
++component("sanitize_ui") {
++  output_name = "ash_webui_sanitize_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "sanitize_ui.cc",
+     "sanitize_ui.h",
+--- a/ash/webui/scanner_feedback_ui/BUILD.gn
++++ b/ash/webui/scanner_feedback_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Scanner is ChromeOS only")
+ 
+-static_library("scanner_feedback_ui") {
++component("scanner_feedback_ui") {
++  output_name = "ash_webui_scanner_feedback_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "scanner_feedback_browser_context_data.cc",
+     "scanner_feedback_browser_context_data.h",
+--- a/ash/webui/scanning/BUILD.gn
++++ b/ash/webui/scanning/BUILD.gn
+@@ -6,7 +6,10 @@
+ 
+ assert(is_chromeos, "Scanning App is ChromeOS only")
+ 
+-static_library("scanning") {
++component("scanning") {
++  output_name = "ash_webui_scanning"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "scanning_app_delegate.h",
+     "scanning_handler.cc",
+--- a/ash/webui/shimless_rma/BUILD.gn
++++ b/ash/webui/shimless_rma/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Shimless RMA is ChromeOS only")
+ 
+-static_library("shimless_rma") {
++component("shimless_rma") {
++  output_name = "ash_webui_shimless_rma"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "shimless_rma.cc",
+     "shimless_rma.h",
+--- a/ash/webui/shimless_rma/backend/BUILD.gn
++++ b/ash/webui/shimless_rma/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_shimless_rma_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "external_app_dialog.cc",
+     "external_app_dialog.h",
+--- a/ash/webui/shortcut_customization_ui/BUILD.gn
++++ b/ash/webui/shortcut_customization_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Shortcut Customization App is ChromeOS only")
+ 
+-static_library("shortcut_customization_ui") {
++component("shortcut_customization_ui") {
++  output_name = "ash_webui_shortcut_customization_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "shortcut_customization_app_ui.cc",
+     "shortcut_customization_app_ui.h",
+--- a/ash/webui/shortcut_customization_ui/backend/BUILD.gn
++++ b/ash/webui/shortcut_customization_ui/backend/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Non-ChromeOS builds cannot depend on //ash")
+ 
+-static_library("backend") {
++component("backend") {
++  output_name = "ash_webui_shortcut_customization_ui_backend"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "accelerator_configuration_provider.cc",
+     "accelerator_configuration_provider.h",
+--- a/ash/webui/status_area_internals/BUILD.gn
++++ b/ash/webui/status_area_internals/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "Status Area Internals is ChromeOS only")
+ 
+-static_library("status_area_internals") {
++component("status_area_internals") {
++  output_name = "ash_webui_status_area_internals"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "status_area_internals_handler.cc",
+     "status_area_internals_handler.h",
+--- a/ash/webui/vc_background_ui/BUILD.gn
++++ b/ash/webui/vc_background_ui/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "VC Background is ChromeOS only")
+ 
+-static_library("vc_background_ui") {
++component("vc_background_ui") {
++  output_name = "ash_webui_vc_background_ui"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "url_constants.h",
+     "vc_background_ui.cc",
+--- a/ash/webui/web_applications/BUILD.gn
++++ b/ash/webui/web_applications/BUILD.gn
+@@ -4,7 +4,10 @@
+ 
+ assert(is_chromeos, "These utils are ChromeOS only")
+ 
+-static_library("web_applications") {
++component("web_applications") {
++  output_name = "ash_webui_web_applications"
++  configs -= [ "//build/config/gcc:symbol_visibility_hidden" ]
++  configs += [ "//build/config/gcc:symbol_visibility_default" ]
+   sources = [
+     "webui_test_prod_util.cc",
+     "webui_test_prod_util.h",

@@ -1,0 +1,402 @@
+--- /dev/null
++++ b/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h
+@@ -0,0 +1,77 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#ifndef CHROME_BROWSER_APPS_APP_SERVICE_PUBLISHERS_XDG_DESKTOP_APPS_H_
++#define CHROME_BROWSER_APPS_APP_SERVICE_PUBLISHERS_XDG_DESKTOP_APPS_H_
++
++#include <map>
++#include <set>
++#include <string>
++#include <vector>
++
++#include "base/functional/callback.h"
++#include "base/memory/weak_ptr.h"
++#include "chrome/browser/apps/app_service/app_service_proxy_forward.h"
++#include "chrome/browser/apps/app_service/publishers/app_publisher.h"
++
++namespace aura {
++class Window;
++}  // namespace aura
++
++namespace chrome {
++
++// XdgDesktopAppPublisher publishes XDG desktop-file applications
++// ("xdg:<desktop_id>") to the App Service, and watches the XDG application
++// directories for changes. Apps are launched by parsing the desktop file's
++// Exec entry.
++class XdgDesktopAppPublisher : public apps::AppPublisher {
++ public:
++  // Creates and starts the publisher; returns nullptr when the AppService
++  // proxy is unavailable. Only one instance is ever created.
++  static XdgDesktopAppPublisher* Create(apps::AppServiceProxy* proxy);
++
++  // Returns true when |app_id| ("xdg:<desktop_id>") is currently published.
++  static bool IsPublishedAppId(const std::string& app_id);
++
++  XdgDesktopAppPublisher(const XdgDesktopAppPublisher&) = delete;
++  XdgDesktopAppPublisher& operator=(const XdgDesktopAppPublisher&) = delete;
++
++  // apps::Publisher overrides:
++  void Launch(const std::string& app_id,
++              int32_t event_flags,
++              apps::LaunchSource launch_source,
++              apps::WindowInfoPtr window_info) override;
++  void LaunchAppWithParams(apps::AppLaunchParams&& params,
++                           apps::LaunchCallback callback) override;
++
++ private:
++  struct DesktopFile {
++    std::string desktop_id;
++    std::string name;
++    std::string exec;
++    std::string icon;
++    std::set<std::string> categories;
++  };
++
++  explicit XdgDesktopAppPublisher(apps::AppServiceProxy* proxy);
++
++  // Publishes the scanned desktop files.
++  void Rescan();
++
++  // Parses a simple "Key=Value" desktop file into |file|.
++  void ParseDesktopFile(const base::FilePath& path, DesktopFile* file);
++
++  // Re-scans the application directories after a change.
++  void OnDirChanged(const base::FilePath& path, bool error);
++
++  static std::set<std::string> published_ids_;
++
++  std::map<std::string, DesktopFile> apps_;
++  std::vector<std::unique_ptr<base::FilePathWatcher>> watchers_;
++  base::WeakPtrFactory<XdgDesktopAppPublisher> weak_ptr_factory_{this};
++};
++
++}  // namespace chrome
++
++#endif  // CHROME_BROWSER_APPS_APP_SERVICE_PUBLISHERS_XDG_DESKTOP_APPS_H_
+--- /dev/null
++++ b/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.cc
+@@ -0,0 +1,265 @@
++// Copyright 2026 The Chromium Authors
++// Use of this source code is governed by a BSD-style license that can be
++// found in the LICENSE file.
++
++#include "chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h"
++
++#include <algorithm>
++#include <cstdlib>
++#include <cstring>
++#include <utility>
++
++#include "base/files/file_enumerator.h"
++#include "base/files/file_path.h"
++#include "base/files/file_util.h"
++#include "base/process/launch.h"
++#include "base/strings/string_split.h"
++#include "base/strings/utf_string_conversions.h"
++#include "components/app_constants/constants.h"
++#include "components/exo/shell_surface_util.h"
++#include "components/services/app_service/public/cpp/app_launch_util.h"
++#include "components/services/app_service/public/cpp/app_types.h"
++
++namespace chrome {
++namespace {
++
++constexpr char kXdgAppIdPrefix[] = "xdg:";
++
++// Parses a simple "Key=Value" desktop file; malformed lines are skipped.
++std::map<std::string, std::string> ParseDesktopFileLines(
++    const base::FilePath& path) {
++  std::map<std::string, std::string> values;
++  std::string contents;
++  if (!base::ReadFileToString(path, &contents)) {
++    return values;
++  }
++  for (const auto& raw_line : base::SplitString(contents, "\n",
++                                                base::KEEP_WHITESPACE,
++                                                base::SPLIT_WANT_ALL)) {
++    std::string line = raw_line;
++    while (!line.empty() && (line.back() == '\r' || line.back() == ' ')) {
++      line.pop_back();
++    }
++    if (line.empty() || line[0] == '#' || line[0] == '[' ||
++        line.find('=') == std::string::npos) {
++      continue;
++    }
++    const size_t eq = line.find('=');
++    values[line.substr(0, eq)] = line.substr(eq + 1);
++  }
++  return values;
++}
++
++std::vector<base::FilePath> GetDesktopRoots() {
++  std::vector<base::FilePath> dirs;
++  const char* xdg_data_dirs = std::getenv("XDG_DATA_DIRS");
++  if (xdg_data_dirs && *xdg_data_dirs) {
++    for (const auto& dir :
++         base::SplitString(xdg_data_dirs, ":", base::TRIM_WHITESPACE,
++                           base::SPLIT_WANT_NONEMPTY)) {
++      dirs.emplace_back(base::FilePath(dir));
++    }
++  } else {
++    dirs.emplace_back(base::FilePath("/usr/share"));
++    dirs.emplace_back(base::FilePath("/usr/local/share"));
++  }
++  const char* home = std::getenv("HOME");
++  if (home) {
++    dirs.emplace_back(base::FilePath(std::string(home) + "/.local/share"));
++  }
++  std::vector<base::FilePath> roots;
++  for (auto& dir : dirs) {
++    auto app_dir = dir.Append(base::FilePath("applications"));
++    if (base::PathExists(app_dir) &&
++        std::find(roots.begin(), roots.end(), app_dir) == roots.end()) {
++      roots.push_back(std::move(app_dir));
++    }
++  }
++  return roots;
++}
++
++// Splits an Exec command honoring single/double quotes.
++std::vector<std::string> SplitExec(const std::string& exec) {
++  std::vector<std::string> args;
++  std::string current;
++  bool in_quote = false;
++  for (const char c : exec) {
++    if (c == '\'' || c == '"') {
++      in_quote = !in_quote;
++    } else if (c == ' ' && !in_quote) {
++      if (!current.empty()) {
++        args.push_back(current);
++        current.clear();
++      }
++    } else {
++      current += c;
++    }
++  }
++  if (!current.empty()) {
++    args.push_back(current);
++  }
++  return args;
++}
++
++// Drops the Exec substitutions (%u, %f, %i, %c, %k and their uppercase forms).
++void StripExecSubstitutions(std::vector<std::string>* args) {
++  args->erase(std::remove_if(args->begin(), args->end(),
++                             [](const std::string& arg) {
++                               return arg.size() == 2 && arg[0] == '%' &&
++                                      std::strchr("ufickUFICK", arg[1]);
++                             }),
++              args->end());
++}
++
++std::set<std::string> ParseCategories(const std::string& raw) {
++  std::set<std::string> categories;
++  for (const auto& category : base::SplitString(
++           raw, ";", base::TRIM_WHITESPACE, base::SPLIT_WANT_NONEMPTY)) {
++    categories.insert(category);
++  }
++  return categories;
++}
++
++// Returns the first readable <root>/icons/<name>.{png,svg,xpm}.
++std::optional<base::FilePath> FindXdgIconFile(const std::string& name) {
++  for (const auto& root : GetDesktopRoots()) {
++    if (root.BaseName().value() != "applications") {
++      continue;
++    }
++    const base::FilePath icons_root = root.DirName().Append("icons");
++    for (const char* ext : {".png", ".svg", ".xpm"}) {
++      const base::FilePath candidate =
++          icons_root.Append(base::FilePath(name + ext));
++      if (base::PathExists(candidate)) {
++        return candidate;
++      }
++    }
++  }
++  return std::nullopt;
++}
++
++}  // namespace
++
++std::set<std::string> XdgDesktopAppPublisher::published_ids_;
++
++// static
++XdgDesktopAppPublisher* XdgDesktopAppPublisher::Create(
++    apps::AppServiceProxy* proxy) {
++  static XdgDesktopAppPublisher* instance = nullptr;
++  if (!instance && proxy) {
++    instance = new XdgDesktopAppPublisher(proxy);
++    instance->Rescan();
++  }
++  return instance;
++}
++
++// static
++bool XdgDesktopAppPublisher::IsPublishedAppId(const std::string& app_id) {
++  return !app_id.empty() && published_ids_.count(app_id) > 0;
++}
++
++XdgDesktopAppPublisher::XdgDesktopAppPublisher(apps::AppServiceProxy* proxy)
++    : AppPublisher(proxy) {
++  RegisterPublisher(apps::AppType::kRemote);
++  for (const auto& root : GetDesktopRoots()) {
++    if (!base::PathExists(root)) {
++      continue;
++    }
++    auto watcher = std::make_unique<base::FilePathWatcher>();
++    watcher->Watch(root, base::FilePathWatcher::Type::kNonRecursive,
++                   base::BindRepeating(&XdgDesktopAppPublisher::OnDirChanged,
++                                       weak_ptr_factory_.GetWeakPtr()));
++    watchers_.push_back(std::move(watcher));
++  }
++}
++
++XdgDesktopAppPublisher::~XdgDesktopAppPublisher() = default;
++
++void XdgDesktopAppPublisher::OnDirChanged(
++    const base::FilePath& path,
++    bool error) {
++  Rescan();
++}
++
++void XdgDesktopAppPublisher::Rescan() {
++  std::map<std::string, DesktopFile> apps;
++  for (const auto& root : GetDesktopRoots()) {
++    base::FileEnumerator enumerator(
++        root, /*recursive=*/false, base::FileEnumerator::FILES,
++        base::FilePath::StringType("*.desktop"));
++    for (base::FilePath file = enumerator.Next(); !file.empty();
++         file = enumerator.Next()) {
++      DesktopFile desktop_file;
++      desktop_file.desktop_id =
++          file.BaseName().RemoveExtension().value();
++      // Skip the internal app.
++      if (desktop_file.desktop_id == app_constants::kChromeAppId ||
++          apps.count(desktop_file.desktop_id)) {
++        continue;
++      }
++      ParseDesktopFile(file, &desktop_file);
++      apps.emplace(desktop_file.desktop_id, std::move(desktop_file));
++    }
++  }
++
++  apps_ = std::move(apps);
++  std::set<std::string> ids;
++  for (const auto& [desktop_id, file] : apps_) {
++    const std::string app_id = std::string(kXdgAppIdPrefix) + desktop_id;
++    ids.insert(app_id);
++    Publish(MakeApp(apps::AppType::kRemote, app_id, apps::Readiness::kReady,
++                    file.name.empty() ? desktop_id : file.name,
++                    apps::InstallReason::kSystem,
++                    apps::InstallSource::kSystem));
++  }
++  published_ids_ = std::move(ids);
++}
++
++void XdgDesktopAppPublisher::ParseDesktopFile(const base::FilePath& path,
++                                               DesktopFile* file) {
++  const auto values = ParseDesktopFileLines(path);
++  auto get_val = [&](const std::string& k) -> std::string {
++    auto it = values.find(k);
++    return it != values.end() ? it->second : std::string();
++  };
++  file->name = get_val("Name");
++  file->exec = get_val("Exec");
++  file->icon = get_val("Icon");
++  file->categories = ParseCategories(get_val("Categories"));
++}
++
++void XdgDesktopAppPublisher::Launch(const std::string& app_id,
++                                    int32_t event_flags,
++                                    apps::LaunchSource launch_source,
++                                    apps::WindowInfoPtr window_info) {
++  std::string desktop_id = app_id;
++  if (desktop_id.rfind(kXdgAppIdPrefix, 0) == 0) {
++    desktop_id = desktop_id.substr(strlen(kXdgAppIdPrefix));
++  }
++  auto it = apps_.find(desktop_id);
++  if (it == apps_.end() || it->second.exec.empty()) {
++    return;
++  }
++  std::vector<std::string> args = SplitExec(it->second.exec);
++  StripExecSubstitutions(&args);
++  if (args.empty()) {
++    return;
++  }
++  base::Process process = base::LaunchProcess(args, base::LaunchOptions());
++  process.Detach();
++}
++
++void XdgDesktopAppPublisher::LaunchAppWithParams(
++    apps::AppLaunchParams&& params,
++    apps::LaunchCallback callback) {
++  if (!callback.is_null()) {
++    std::move(callback).Run(apps::LaunchResult::kSuccess);
++  }
++  if (params.app_id.empty()) {
++    return;
++  }
++  Launch(params.app_id, params.event_flags, apps::LaunchSource::kUnknown,
++         /*window_info=*/nullptr);
++}
++
++}  // namespace chrome
+--- a/chrome/browser/apps/app_service/publishers/BUILD.gn
++++ b/chrome/browser/apps/app_service/publishers/BUILD.gn
+@@ -25,6 +25,8 @@
+     "publisher_host_factory_impl.h",
+     "publisher_host_impl.cc",
+     "publisher_host_impl.h",
++    "xdg_desktop_apps.cc",
++    "xdg_desktop_apps.h",
+   ]
+ 
+   deps = [
+--- a/chrome/browser/ui/ash/shelf/app_service/app_service_app_window_crostini_tracker.cc
++++ b/chrome/browser/ui/ash/shelf/app_service/app_service_app_window_crostini_tracker.cc
+@@ -32,6 +32,8 @@
+ #include "chromeos/ash/components/browser_context_helper/browser_context_helper.h"
+ #include "chromeos/ash/components/browser_delegate/browser_controller.h"
+ #include "chromeos/ash/experiences/arc/arc_util.h"
++#include "chrome/browser/apps/app_service/app_service_proxy_factory.h"
++#include "chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h"
+ #include "components/exo/permission.h"
+ #include "components/exo/shell_surface_util.h"
+ #include "components/session_manager/core/session.h"
+@@ -112,6 +114,31 @@
+       ash::BrowserContextHelper::Get()->GetBrowserContextByAccountId(
+           primary_account_id));
+ 
++  // Lazily start the XdgDesktopAppPublisher so published "xdg:<desktop_id>"
++  // apps can be mounted as shelf apps.
++  if (auto* proxy =
++          apps::AppServiceProxyFactory::GetForProfile(primary_account_profile)) {
++    chrome::XdgDesktopAppPublisher::Create(proxy);
++  }
++
++  // Xdg-desktop apps are mounted as ordinary shelf apps: match the window via
++  // the exo application id or the startup WM class against published
++  // "xdg:<desktop_id>" apps, then add the shelf item through the app service.
++  if (const auto* id = exo::GetShellApplicationId(window)) {
++    const std::string app_id = std::string("xdg:") + *id;
++    if (chrome::XdgDesktopAppPublisher::IsPublishedAppId(app_id)) {
++      app_service_controller_->AddWindowToShelf(window, ash::ShelfID(app_id));
++      return;
++    }
++  }
++  if (const auto* id = exo::GetShellStartupId(window)) {
++    const std::string app_id = std::string("xdg:") + *id;
++    if (chrome::XdgDesktopAppPublisher::IsPublishedAppId(app_id)) {
++      app_service_controller_->AddWindowToShelf(window, ash::ShelfID(app_id));
++      return;
++    }
++  }
++
+   // Windows without an application id set will get filtered out here.
+   const std::string& crostini_shelf_app_id = guest_os::GetGuestOsShelfAppId(
+       primary_account_profile, exo::GetShellApplicationId(window),

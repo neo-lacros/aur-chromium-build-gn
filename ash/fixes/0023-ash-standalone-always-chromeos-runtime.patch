@@ -1,0 +1,17 @@
+--- a/base/system/sys_info_chromeos.cc
++++ b/base/system/sys_info_chromeos.cc
+@@ -242,7 +242,13 @@
+ 
+ // static
+ bool SysInfo::IsRunningOnChromeOS() {
+-  return GetChromeOSVersionInfo().is_running_on_chromeos();
++  // Standalone Ash (ChromiumOS-on-Arch): the build is target_os=chromeos, so
++  // runtime must match build-time assumptions regardless of the host OS.
++  // Returning the host-detect result here makes ash select fake/stub
++  // implementations (FakeImeKeyboard, fake mojo service manager, ...) that
++  // break real functionality; see the standalone runtime patches in the
++  // chromium-ash-de patch series.
++  return true;
+ }
+ 
+ // static

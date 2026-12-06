@@ -1,0 +1,147 @@
+--- a/ash/shell.cc	2026-11-27 19:25:09.718921618 +0700
++++ b/ash/shell.cc	2026-11-26 19:44:13.707036974 +0700
+@@ -1951,7 +1951,9 @@
+   bool display_initialized = display_manager_->InitFromCommandLine();
+ 
+   if (!display_initialized) {
+-    if (base::SysInfo::IsRunningOnChromeOS()) {
++    if (base::SysInfo::IsRunningOnChromeOS() ||
++        base::CommandLine::ForCurrentProcess()->GetSwitchValueASCII(
++            "ozone-platform") == "drm") {
+       display_change_observer_ =
+           std::make_unique<display::DisplayChangeObserver>(
+               display_manager_.get());
+--- a/ash/system/ime/kimpanel_host.cc	2026-11-27 19:25:09.719402691 +0700
++++ b/ash/system/ime/kimpanel_host.cc	2026-11-27 19:25:09.430846856 +0700
+@@ -195,11 +195,7 @@
+         base::BindRepeating(&KimpanelServiceProvider::ExecMenu, host_),
+         base::BindOnce(&OnExported));
+ 
+-    // Emit PanelCreated and PanelCreated2 immediately so running IMEs discover the panel
+-    if (host) {
+-      host->EmitPanelCreated();
+-      host->EmitPanelCreated2();
+-    }
++    // PanelCreated/PanelCreated2 are emitted from OnOwnership once connected.
+   }
+ 
+  private:
+@@ -587,6 +583,9 @@
+     if (dbus_message_get_type(raw_message) == DBUS_MESSAGE_TYPE_SIGNAL) {
+       const char* iface = dbus_message_get_interface(raw_message);
+       if (iface && std::string_view(iface) == kKimpanelInputMethodInterface) {
++        // Signal::FromRawMessage takes ownership of a ref that libdbus still
++        // holds for the caller after FilterCallback returns.
++        dbus_message_ref(raw_message);
+         std::unique_ptr<dbus::Signal> signal =
+             dbus::Signal::FromRawMessage(raw_message);
+         if (signal) {
+@@ -666,7 +665,10 @@
+   if (!success) {
+     LOG(WARNING) << "KimpanelHost: Failed to acquire secondary ownership of "
+                  << service_name;
++    return;
+   }
++  EmitPanelCreated();
++  EmitPanelCreated2();
+ }
+ 
+ void KimpanelHost::SetSpotRect(int32_t x, int32_t y, int32_t w, int32_t h) {
+@@ -698,6 +700,19 @@
+                                  int32_t cursor,
+                                  int32_t layout) {
+   cached_candidate_window_.mutable_candidates()->clear();
++  if (texts.empty()) {
++    // CandidateWindow::GetInfolistEntries divides by page_size(); never set 0.
++    cached_candidate_window_.set_page_size(1);
++    cached_candidate_window_.set_cursor_position(0);
++    cached_candidate_window_.set_is_cursor_visible(false);
++    lookup_table_enabled_ = false;
++    if (auto* bridge = IMEBridge::Get()) {
++      if (auto* handler = bridge->GetCandidateWindowHandler()) {
++        handler->HideLookupTable();
++      }
++    }
++    return;
++  }
+   cached_candidate_window_.set_page_size(static_cast<uint32_t>(texts.size()));
+   cached_candidate_window_.set_cursor_position(cursor >= 0 ? static_cast<uint32_t>(cursor) : 0);
+   cached_candidate_window_.set_is_cursor_visible(true);
+@@ -825,19 +840,19 @@
+ }
+ 
+ void KimpanelHost::EmitPanelCreated() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "PanelCreated");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitPanelCreated2() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "PanelCreated2");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitSelectCandidate(int32_t index) {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "SelectCandidate");
+   dbus::MessageWriter writer(&signal);
+   writer.AppendInt32(index);
+@@ -845,19 +860,19 @@
+ }
+ 
+ void KimpanelHost::EmitLookupTablePageUp() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "LookupTablePageUp");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitLookupTablePageDown() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "LookupTablePageDown");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitTriggerProperty(const std::string& key) {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "TriggerProperty");
+   dbus::MessageWriter writer(&signal);
+   writer.AppendString(key);
+@@ -866,7 +881,7 @@
+ 
+ void KimpanelHost::EmitMovePreeditCaret(int32_t pos) {
+   preedit_caret_pos_ = pos;
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "MovePreeditCaret");
+   dbus::MessageWriter writer(&signal);
+   writer.AppendInt32(pos);
+@@ -874,19 +889,19 @@
+ }
+ 
+ void KimpanelHost::EmitConfigure() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "Configure");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitReloadConfig() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "ReloadConfig");
+   exported_object_->SendSignal(&signal);
+ }
+ 
+ void KimpanelHost::EmitExit() {
+-  if (!exported_object_) return;
++  if (!exported_object_ || !bus_ || bus_->GetConnectionName().empty()) return;
+   dbus::Signal signal(kKimpanelInterface, "Exit");
+   exported_object_->SendSignal(&signal);
+ }

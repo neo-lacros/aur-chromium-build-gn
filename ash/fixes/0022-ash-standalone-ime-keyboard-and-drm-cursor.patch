@@ -1,0 +1,106 @@
+--- a/chrome/browser/ash/input_method/input_method_configuration.cc
++++ b/chrome/browser/ash/input_method/input_method_configuration.cc
+@@ -31,9 +31,19 @@
+ void Initialize(PrefService* local_state,
+                 ApplicationLocaleStorage* application_locale_storage) {
+   std::unique_ptr<ImeKeyboard> ime_keyboard;
+-  if (base::SysInfo::IsRunningOnChromeOS()) {
+-    ime_keyboard = std::make_unique<ImeKeyboardImpl>(
+-        ui::OzonePlatform::GetInstance()->GetInputController());
++  // Standalone Ash on plain Linux (Arch, etc.) runs with a real Ozone
++  // InputController (evdev via libseat) even though IsRunningOnChromeOS() is
++  // false. Always prefer the real ImeKeyboard when an InputController is
++  // available: FakeImeKeyboard never forwards keyboard layouts to the Ozone
++  // layout engine, which leaves XkbKeyboardLayoutEngine without any XKB
++  // state ("No current XKB state" on every key event). Key events then carry
++  // no DomKey character text, so typing is dead everywhere in Ash while
++  // navigation keys and shortcuts (which only need DomCode-derived VKEYs)
++  // keep working.
++  ui::InputController* input_controller =
++      ui::OzonePlatform::GetInstance()->GetInputController();
++  if (input_controller) {
++    ime_keyboard = std::make_unique<ImeKeyboardImpl>(input_controller);
+   } else {
+     ime_keyboard = std::make_unique<FakeImeKeyboard>();
+   }
+--- a/ui/ozone/platform/drm/host/drm_cursor.cc
++++ b/ui/ozone/platform/drm/host/drm_cursor.cc
+@@ -102,6 +102,9 @@
+   DCHECK_CALLED_ON_VALID_THREAD(ui_thread_checker_);
+   base::AutoLock lock(lock_);
+ 
++  LOG(ERROR) << "DrmCursor::OnWindowAdded window=" << window
++             << " bounds=" << bounds_in_screen.ToString();
++
+   if (window_ == gfx::kNullAcceleratedWidget) {
+     // First window added & cursor is not placed. Place it.
+     window_ = window;
+@@ -229,8 +232,14 @@
+   TRACE_EVENT0("drmcursor", "DrmCursor::MoveCursor");
+   base::AutoLock lock(lock_);
+ 
+-  if (window_ == gfx::kNullAcceleratedWidget)
++  if (window_ == gfx::kNullAcceleratedWidget) {
++    static bool logged_missing_window = false;
++    LOG_IF(ERROR, !logged_missing_window)
++        << "DrmCursor::MoveCursor with no cursor window placed; dropping "
++        << "motion (cursor location frozen at " << location_.ToString() << ")";
++    logged_missing_window = true;
+     return;
++  }
+ 
+   gfx::Vector2dF transformed_delta = delta;
+   ui::CursorController::GetInstance()->ApplyCursorConfigForWindow(
+@@ -263,10 +272,18 @@
+ void DrmCursor::SetCursorLocationLocked(const gfx::PointF& location)
+     EXCLUSIVE_LOCKS_REQUIRED(lock_) {
+   gfx::PointF clamped_location = location;
+-  clamped_location.SetToMax(gfx::PointF(confined_bounds_.origin()));
+-  // Right and bottom edges are exclusive.
+-  clamped_location.SetToMin(
+-      gfx::PointF(confined_bounds_.right() - 1, confined_bounds_.bottom() - 1));
++  // When no cursor window has been placed yet, confined_bounds_ is empty and
++  // clamping to it pins the cursor location near (0, -1) forever: every mouse
++  // motion event is then dispatched at that stale position and no window ever
++  // receives pointer events. Skip the clamp in that case so the logical
++  // cursor location keeps tracking motion until a window is placed.
++  if (!confined_bounds_.IsEmpty()) {
++    clamped_location.SetToMax(gfx::PointF(confined_bounds_.origin()));
++    // Right and bottom edges are exclusive.
++    clamped_location.SetToMin(
++        gfx::PointF(confined_bounds_.right() - 1,
++                    confined_bounds_.bottom() - 1));
++  }
+ 
+   location_ = clamped_location;
+ }
+--- a/ui/ozone/platform/drm/host/drm_window_host.cc
++++ b/ui/ozone/platform/drm/host/drm_window_host.cc
+@@ -55,6 +55,9 @@
+   PlatformEventSource::GetInstance()->AddPlatformEventDispatcher(this);
+   cursor_->OnWindowAdded(widget_, bounds_, GetCursorConfinedBounds());
+   delegate_->OnAcceleratedWidgetAvailable(widget_);
++
++  LOG(ERROR) << "DrmWindowHost::Initialize widget=" << widget_
++             << " bounds=" << bounds_.ToString();
+ }
+ 
+ gfx::AcceleratedWidget DrmWindowHost::GetAcceleratedWidget() const {
+@@ -80,7 +83,17 @@
+ 
+ void DrmWindowHost::SetBoundsInPixels(const gfx::Rect& bounds) {
+   bool origin_changed = bounds_.origin() != bounds.origin();
++  bool size_changed = bounds_.size() != bounds.size();
+   bounds_ = bounds;
++  // If this window was created before the display was configured (empty
++  // bounds), the cursor was placed with empty confined bounds and its
++  // location is frozen. Re-commit the bounds to the cursor once the real
++  // display bounds are known so the cursor gets a valid placement.
++  if (size_changed && !bounds.IsEmpty()) {
++    LOG(ERROR) << "DrmWindowHost::SetBoundsInPixels widget=" << widget_
++               << " new bounds=" << bounds.ToString();
++    cursor_->CommitBoundsChange(widget_, bounds_, GetCursorConfinedBounds());
++  }
+   delegate_->OnBoundsChanged({origin_changed});
+   SendBoundsChange();
+ }

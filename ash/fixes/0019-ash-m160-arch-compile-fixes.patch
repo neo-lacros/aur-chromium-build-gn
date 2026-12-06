@@ -1,0 +1,1330 @@
+--- a/ash/BUILD.gn
++++ b/ash/BUILD.gn
+@@ -3538,7 +3538,9 @@
+     "//ui/events/keycodes:xkb",
+     "//ui/events/ozone",
+     "//ui/events/ozone/evdev:mouse_button_property",
++    "//ui/gfx/codec",
+     "//ui/lottie",
++    "//ui/menus",
+     "//ui/message_center",
+     "//ui/native_theme",
+     "//ui/ozone",
+--- a/ash/shell.cc
++++ b/ash/shell.cc
+@@ -1920,7 +1920,7 @@
+   sni_tray_host_ = SniTrayHost::Create();
+ 
+   // Register the Freedesktop Notifications host (org.freedesktop.Notifications).
+-  freesktop_notifications_host_ = FreedesktopNotificationsHost::Create();
++  freedesktop_notifications_host_ = FreedesktopNotificationsHost::Create();
+ 
+   // Register the Kimpanel host (org.kde.impanel / org.kde.impanel2).
+   kimpanel_host_ = KimpanelHost::Create();
+--- a/ash/shell.h
++++ b/ash/shell.h
+@@ -1057,7 +1057,7 @@
+   // the org.kde.StatusNotifierWatcher service.
+   std::unique_ptr<SniTrayHost> sni_tray_host_;
+   // Freedesktop Notifications host (org.freedesktop.Notifications).
+-  std::unique_ptr<FreedesktopNotificationsHost> freesktop_notifications_host_;
++  std::unique_ptr<FreedesktopNotificationsHost> freedesktop_notifications_host_;
+   // Kimpanel host (org.kde.impanel / org.kde.impanel2).
+   std::unique_ptr<KimpanelHost> kimpanel_host_;
+   std::unique_ptr<AudioEffectsController> audio_effects_controller_;
+--- a/ash/system/ime/kimpanel_host.cc
++++ b/ash/system/ime/kimpanel_host.cc
+@@ -4,6 +4,8 @@
+ 
+ #include "ash/system/ime/kimpanel_host.h"
+ 
++#include <dbus/dbus.h>
++
+ #include <string_view>
+ #include <utility>
+ 
+@@ -631,8 +633,8 @@
+   if (tray_icon_registered_ && Shell::HasInstance()) {
+     TrayIconConfiguration config;
+     config.id = kKimpanelTrayIconId;
+-    int64_t display_id = display::Screen::GetScreen()
+-                             ? display::Screen::GetScreen()->GetPrimaryDisplay().id()
++    int64_t display_id = display::Screen::Get()
++                             ? display::Screen::Get()->GetPrimaryDisplay().id()
+                              : 0;
+     Shell::Get()->RemoveStatusTrayIcon(config, display_id);
+     tray_icon_registered_ = false;
+@@ -1002,8 +1004,8 @@
+     if (tray_icon_registered_) {
+       TrayIconConfiguration config;
+       config.id = kKimpanelTrayIconId;
+-      int64_t display_id = display::Screen::GetScreen()
+-                               ? display::Screen::GetScreen()->GetPrimaryDisplay().id()
++      int64_t display_id = display::Screen::Get()
++                               ? display::Screen::Get()->GetPrimaryDisplay().id()
+                                : 0;
+       Shell::Get()->RemoveStatusTrayIcon(config, display_id);
+       tray_icon_registered_ = false;
+@@ -1019,8 +1021,8 @@
+     config.tool_tip = base::UTF8ToUTF16(tip);
+   }
+ 
+-  int64_t display_id = display::Screen::GetScreen()
+-                           ? display::Screen::GetScreen()->GetPrimaryDisplay().id()
++  int64_t display_id = display::Screen::Get()
++                           ? display::Screen::Get()->GetPrimaryDisplay().id()
+                            : 0;
+   if (!tray_icon_registered_) {
+     tray_icon_registered_ = Shell::Get()->AddStatusTrayIcon(
+--- a/ash/system/notification_center/freedesktop_notifications_host.cc
++++ b/ash/system/notification_center/freedesktop_notifications_host.cc
+@@ -5,9 +5,12 @@
+ #include "ash/system/notification_center/freedesktop_notifications_host.h"
+ 
+ #include <limits>
++#include <cstdlib>
++#include <cstring>
+ #include <utility>
+ 
+ #include "base/functional/bind.h"
++#include "base/containers/span.h"
+ #include "base/logging.h"
+ #include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_split.h"
+@@ -24,8 +27,10 @@
+ #include "ui/message_center/public/cpp/notifier_id.h"
+ #include "ui/base/models/image_model.h"
+ #include "ui/gfx/codec/png_codec.h"
++#include "ui/gfx/image/image.h"
+ #include "ui/gfx/image/image_skia.h"
+ #include "third_party/skia/include/core/SkBitmap.h"
++#include "third_party/skia/include/core/SkColor.h"
+ #include "url/gurl.h"
+ 
+ namespace ash {
+@@ -36,7 +41,6 @@
+ constexpr char kFdNotificationsObjectPath[] = "/org/freedesktop/Notifications";
+ 
+ // Freedesktop urgency values, mapped onto message_center's severity scale.
+-constexpr int kFdUrgencyLow = 0;
+ constexpr int kFdUrgencyNormal = 1;
+ constexpr int kFdUrgencyHigh = 2;
+ 
+@@ -50,7 +54,7 @@
+   if (!base::ReadFileToString(path, &data)) {
+     return std::nullopt;
+   }
+-  SkBitmap bitmap = gfx::PngCodec::Decode(base::as_bytes(base::span(data)));
++  SkBitmap bitmap = gfx::PNGCodec::Decode(base::as_byte_span(data));
+   if (bitmap.empty()) {
+     return std::nullopt;
+   }
+@@ -121,26 +125,22 @@
+         kFdNotificationsInterface, "GetCapabilities",
+         base::BindRepeating(&FreedesktopNotificationsHostService::GetCapabilities,
+                             host_),
+-        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported));
+     exported_object->ExportMethod(
+         kFdNotificationsInterface, "Notify",
+         base::BindRepeating(&FreedesktopNotificationsHostService::OnNotify,
+                             host_),
+-        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported));
+     exported_object->ExportMethod(
+         kFdNotificationsInterface, "CloseNotification",
+         base::BindRepeating(&FreedesktopNotificationsHostService::CloseNotification,
+                             host_),
+-        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported));
+     exported_object->ExportMethod(
+         kFdNotificationsInterface, "GetServerInformation",
+         base::BindRepeating(&FreedesktopNotificationsHostService::GetServerInformation,
+                             host_),
+-        base::BindOnce(&FreedesktopNotificationsHostService::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&FreedesktopNotificationsHostService::OnExported));
+   }
+ 
+  private:
+@@ -314,24 +314,22 @@
+ 
+   std::vector<message_center::ButtonInfo> buttons;
+   std::vector<std::string> action_ids;
+-  gfx::Image image;
+-  int urgency = kFdUrgencyNormal;
+ 
+-  dbus::MessageReader actions_reader(nullptr);
+-  if (reader.PopArray(&actions_reader)) {
+-    while (actions_reader.HasMoreData()) {
+-      dbus::MessageReader entry_reader(nullptr);
+-      if (!actions_reader.PopStruct(&entry_reader)) {
+-        break;
+-      }
+-      std::string action_id, label;
+-      entry_reader.PopString(&action_id);
+-      entry_reader.PopString(&label);
+-      action_ids.push_back(action_id);
+-      buttons.emplace_back(base::UTF8ToUTF16(label));
++  std::vector<std::string> action_entries;
++  if (reader.PopArrayOfStrings(&action_entries)) {
++    // Freedesktop actions are 'as': pairs of (action_key, localized_label).
++    for (size_t i = 0; i + 1 < action_entries.size(); i += 2) {
++      action_ids.push_back(action_entries[i]);
++      buttons.emplace_back(base::UTF8ToUTF16(action_entries[i + 1]));
+     }
+   }
+ 
++  gfx::Image image;
++  if (auto app_icon_image = LoadAppIcon(app_icon)) {
++    image = std::move(*app_icon_image);
++  }
++  int urgency = kFdUrgencyNormal;
++
+   dbus::MessageReader hints_reader(nullptr);
+   if (reader.PopArray(&hints_reader)) {
+     while (hints_reader.HasMoreData()) {
+@@ -360,32 +358,43 @@
+       } else if (key == "image-data") {
+         dbus::MessageReader struct_reader(nullptr);
+         if (value_reader.PopStruct(&struct_reader)) {
+-          int32_t width = 0, height = 0, rowstride = 0, bits = 0;
+-          int32_t alpha_bits = 0;
++          int32_t width = 0;
++          int32_t height = 0;
++          int32_t rowstride = 0;
++          int32_t bits_per_sample = 0;
++          int32_t channels = 0;
+           bool has_alpha = false;
+           base::span<const uint8_t> pixels;
+           if (struct_reader.PopInt32(&width) &&
+               struct_reader.PopInt32(&height) &&
+               struct_reader.PopInt32(&rowstride) &&
+               struct_reader.PopBool(&has_alpha) &&
+-              struct_reader.PopByte(&bits) &&
+-              struct_reader.PopByte(&alpha_bits) &&
++              struct_reader.PopInt32(&bits_per_sample) &&
++              struct_reader.PopInt32(&channels) &&
+               struct_reader.PopArrayOfBytes(&pixels) &&
+-              width > 0 && height > 0) {
++              width > 0 && height > 0 && bits_per_sample == 8 &&
++              channels == 4) {
+             SkBitmap bitmap;
+             bitmap.setInfo(SkImageInfo::Make(
+                 width, height, kN32_SkColorType, kPremul_SkAlphaType));
+             if (bitmap.tryAllocPixels()) {
+               const int row_bytes = width * 4;
++              auto* dst = static_cast<uint8_t*>(bitmap.getPixels());
+               for (int y = 0; y < height; ++y) {
+                 const int src_offset = y * rowstride;
+                 if (src_offset + row_bytes >
+                     static_cast<int>(pixels.size())) {
+                   break;
+                 }
+-                memcpy(static_cast<uint8_t*>(bitmap.getPixels()) +
+-                           y * bitmap.rowBytes(),
+-                       pixels.data() + src_offset, row_bytes);
++                for (int x = 0; x < width; ++x) {
++                  const uint8_t a = pixels[src_offset + x * 4 + 0];
++                  const uint8_t r = pixels[src_offset + x * 4 + 1];
++                  const uint8_t g = pixels[src_offset + x * 4 + 2];
++                  const uint8_t b = pixels[src_offset + x * 4 + 3];
++                  const SkColor color = SkColorSetARGB(a, r, g, b);
++                  memcpy(dst + y * bitmap.rowBytes() + x * 4, &color,
++                         sizeof(color));
++                }
+               }
+               image = gfx::Image::CreateFrom1xBitmap(bitmap);
+             }
+@@ -396,10 +405,8 @@
+   }
+   reader.PopInt32(&expire_timeout);
+ 
+-  const std::string id_str =
+-      replaces_id != 0 ? std::to_string(replaces_id)
+-                       : std::to_string(next_id_++);
+-  const uint32_t id = static_cast<uint32_t>(std::stoul(id_str));
++  const uint32_t id = replaces_id != 0 ? replaces_id : next_id_++;
++  const std::string id_str = std::to_string(id);
+   if (mc) {
+     auto notification = std::make_unique<message_center::Notification>(
+         message_center::NOTIFICATION_TYPE_SIMPLE, id_str,
+@@ -412,17 +419,17 @@
+     if (!buttons.empty()) {
+       notification->set_buttons(buttons);
+     }
+-    if (!image.isNull()) {
++    if (!image.IsEmpty()) {
+       notification->SetImage(image);
+     }
+     if (urgency >= kFdUrgencyHigh) {
+       notification->SetSystemPriority();
+     }
+     notification->set_never_timeout(expire_timeout < 0);
++    actions_by_id_[id_str] = action_ids;
+     if (replaces_id != 0) {
+       mc->UpdateNotification(id_str, std::move(notification));
+     } else {
+-      actions_by_id_[id_str] = action_ids;
+       mc->AddNotification(std::move(notification));
+     }
+   }
+--- a/ash/system/notification_center/freedesktop_notifications_host.h
++++ b/ash/system/notification_center/freedesktop_notifications_host.h
+@@ -17,16 +17,14 @@
+ #include "chromeos/ash/components/dbus/services/cros_dbus_service.h"
+ #include "dbus/object_path.h"
+ #include "ui/gfx/image/image_skia.h"
++#include "ui/message_center/message_center_observer.h"
+ 
+ namespace dbus {
++class Bus;
+ class ExportedObject;
+ class MethodCall;
+ }  // namespace dbus
+ 
+-namespace message_center {
+-class MessageCenterObserver;
+-}  // namespace message_center
+-
+ namespace ash {
+ 
+ // Bridges the Freedesktop Notifications API (org.freedesktop.Notifications,
+@@ -42,6 +40,10 @@
+       const FreedesktopNotificationsHost&) = delete;
+   ~FreedesktopNotificationsHost() override;
+ 
++  base::WeakPtr<FreedesktopNotificationsHost> GetWeakPtr() {
++    return weak_ptr_factory_.GetWeakPtr();
++  }
++
+   // MessageCenterObserver:
+   void OnNotificationRemoved(const std::string& notification_id,
+                              bool by_user) override;
+@@ -58,6 +60,7 @@
+   void EmitActionInvoked(uint32_t id, const std::string& action_id);
+   void EmitNotificationClosed(uint32_t id, int32_t reason);
+   std::optional<uint32_t> ParseId(const std::string& id);
++  uint32_t OnNotify(dbus::MethodCall* call);
+ 
+   // `bus_` is declared first so it is destroyed after the service that
+   // references it.
+--- a/ash/system/tray/imaged_tray_icon.cc
++++ b/ash/system/tray/imaged_tray_icon.cc
+@@ -15,6 +15,7 @@
+ #include "ash/shell.h"
+ #include "ash/system/tray/tray_background_view.h"
+ #include "ash/system/tray/tray_bubble_view.h"
++#include "ash/system/tray/tray_constants.h"
+ #include "ash/system/tray/tray_container.h"
+ #include "ui/base/l10n/l10n_util.h"
+ #include "ui/base/metadata/metadata_impl_macros.h"
+@@ -135,7 +136,7 @@
+   if (!context_menu_model_) {
+     return nullptr;
+   }
+-  auto copy = std::make_unique<ui::SimpleMenuModel>(context_menu_model_->delegate());
++  auto copy = std::make_unique<ui::SimpleMenuModel>(context_menu_delegate_);
+   for (size_t i = 0; i < context_menu_model_->GetItemCount(); ++i) {
+     ui::MenuModel::ItemType type = context_menu_model_->GetTypeAt(i);
+     if (type == ui::MenuModel::TYPE_SEPARATOR) {
+@@ -152,8 +153,10 @@
+ }
+ 
+ void ImagedTrayIcon::SetContextMenuModel(
+-    std::unique_ptr<ui::SimpleMenuModel> model) {
++    std::unique_ptr<ui::SimpleMenuModel> model,
++    ui::SimpleMenuModel::Delegate* delegate) {
+   context_menu_model_ = std::move(model);
++  context_menu_delegate_ = delegate;
+   SetContextMenuEnabled(context_menu_model_ != nullptr);
+ }
+ 
+--- a/ash/system/tray/imaged_tray_icon.h
++++ b/ash/system/tray/imaged_tray_icon.h
+@@ -12,12 +12,13 @@
+ #include "ash/ash_export.h"
+ #include "ash/system/tray/tray_background_view.h"
+ #include "base/functional/callback.h"
++#include "components/session_manager/session_manager_types.h"
+ #include "ui/base/metadata/metadata_header_macros.h"
++#include "ui/menus/simple_menu_model.h"
+ 
+ namespace ui {
+ class ImageModel;
+ class LocatedEvent;
+-class SimpleMenuModel;
+ }  // namespace ui
+ 
+ namespace views {
+@@ -57,7 +58,8 @@
+ 
+   // Installs the SNI (Status Notifier Icon) context menu (right-click) and
+   // enables right-click menus for this icon.
+-  void SetContextMenuModel(std::unique_ptr<ui::SimpleMenuModel> model);
++  void SetContextMenuModel(std::unique_ptr<ui::SimpleMenuModel> model,
++                           ui::SimpleMenuModel::Delegate* delegate = nullptr);
+ 
+   // Sets the closure run when the icon is activated (left click).
+   void SetActivatedCallback(base::RepeatingClosure callback);
+@@ -82,6 +84,7 @@
+   StringVariant accessibility_name_;
+ 
+   std::unique_ptr<ui::SimpleMenuModel> context_menu_model_;
++  raw_ptr<ui::SimpleMenuModel::Delegate> context_menu_delegate_ = nullptr;
+   base::RepeatingClosure activated_callback_;
+ 
+   std::unique_ptr<IconVisibilityHandler> session_visibility_handler_;
+--- a/ash/system/tray/sni_tray_host.cc
++++ b/ash/system/tray/sni_tray_host.cc
+@@ -57,14 +57,12 @@
+         kSNIWatcherInterface, "RegisterStatusNotifierItem",
+         base::BindRepeating(&SniStatusNotifierWatcher::RegisterStatusNotifierItem,
+                             weak_ptr_factory_.GetWeakPtr()),
+-        base::BindOnce(&SniStatusNotifierWatcher::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&SniStatusNotifierWatcher::OnExported));
+     exported_object->ExportMethod(
+         kSNIWatcherInterface, "RegisterStatusNotifierHost",
+         base::BindRepeating(&SniStatusNotifierWatcher::RegisterStatusNotifierHost,
+                             weak_ptr_factory_.GetWeakPtr()),
+-        base::BindOnce(&SniStatusNotifierWatcher::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&SniStatusNotifierWatcher::OnExported));
+   }
+ 
+  private:
+@@ -140,8 +138,7 @@
+         kSNIHostInterface, "IsRegistered",
+         base::BindRepeating(&SniStatusNotifierHost::IsRegistered,
+                             weak_ptr_factory_.GetWeakPtr()),
+-        base::BindOnce(&SniStatusNotifierHost::OnExported,
+-                        base::Unretained(this)));
++        base::BindOnce(&SniStatusNotifierHost::OnExported));
+   }
+ 
+  private:
+@@ -312,8 +309,8 @@
+         model->AddItem(node.id, node.label);
+       }
+     }
+-    it->second->menu_model = std::move(model);
+-    icon->SetContextMenuModel(std::move(it->second->menu_model));
++    icon->SetContextMenuModel(std::move(model),
++                              it->second->menu_delegate.get());
+   }
+ }
+ 
+@@ -384,64 +381,54 @@
+ }
+ 
+ void StatusNotifierItemClient::OnIconNameResponse(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(ItemDetails)> done,
+     dbus::Response* response) {
+-  auto* client = self.get();
+   ItemDetails details;
+-  if (client && response) {
+-    details.item_path = client->object_path_.value();
++  if (response) {
++    details.item_path = object_path_.value();
+     std::string icon_name;
+     dbus::MessageReader reader(response);
+     reader.PopString(&icon_name);
+     details.icon_name = base::UTF8ToUTF16(icon_name);
+   }
+-  if (client) {
+-    client->CallIconPixmap(
+-        self, base::BindOnce(&StatusNotifierItemClient::OnIconPixmapRead,
+-                             self, std::move(done), std::move(details)));
+-  }
++  CallIconPixmap(base::BindOnce(&StatusNotifierItemClient::OnIconPixmapRead,
++                                weak_ptr_factory_.GetWeakPtr(),
++                                std::move(done), std::move(details)));
+ }
+ 
+ void StatusNotifierItemClient::CallIconPixmap(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(gfx::ImageSkia)> done) {
+   dbus::MethodCall method_call(kSNIItemInterface, "IconPixmap");
+   proxy_->CallMethod(
+       &method_call, kSNICallTimeoutMs,
+-      base::BindOnce(&StatusNotifierItemClient::OnIconPixmapResponse, self,
+-                     std::move(done)));
++      base::BindOnce(&StatusNotifierItemClient::OnIconPixmapResponse,
++                     weak_ptr_factory_.GetWeakPtr(), std::move(done)));
+ }
+ 
+ void StatusNotifierItemClient::OnIconPixmapRead(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(ItemDetails)> done,
+     ItemDetails details,
+     gfx::ImageSkia image) {
+   details.image = std::move(image);
+-  if (auto* client = self.get(); client) {
+-    client->CallTooltip(self, std::move(done), std::move(details));
+-  }
++  CallTooltip(std::move(done), std::move(details));
+ }
+ 
+ void StatusNotifierItemClient::CallTooltip(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(ItemDetails)> done,
+     ItemDetails details) {
+   dbus::MethodCall method_call(kSNIItemInterface, "Tooltip");
+   proxy_->CallMethod(
+       &method_call, kSNICallTimeoutMs,
+-      base::BindOnce(&StatusNotifierItemClient::OnTooltipResponse, self,
+-                     std::move(done), std::move(details)));
++      base::BindOnce(&StatusNotifierItemClient::OnTooltipResponse,
++                     weak_ptr_factory_.GetWeakPtr(), std::move(done),
++                     std::move(details)));
+ }
+ 
+ void StatusNotifierItemClient::OnTooltipResponse(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(ItemDetails)> done,
+     ItemDetails details,
+     dbus::Response* response) {
+-  auto* client = self.get();
+-  if (client && response) {
++  if (response) {
+     dbus::MessageReader reader(response);
+     std::string summary, body;
+     bool has_summary = reader.PopString(&summary);
+@@ -461,13 +448,11 @@
+ }
+ 
+ void StatusNotifierItemClient::OnIconPixmapResponse(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(gfx::ImageSkia)> done,
+     dbus::Response* response) {
+-  auto* client = self.get();
+   int32_t best_width = 0, best_height = 0;
+   std::vector<uint8_t> best_data;
+-  if (client && response) {
++  if (response) {
+     dbus::MessageReader reader(response);
+     dbus::MessageReader pixmaps_reader(nullptr);
+     if (reader.PopArray(&pixmaps_reader)) {
+@@ -477,7 +462,6 @@
+           break;
+         }
+         int32_t width = 0, height = 0;
+-        dbus::MessageReader bytes_reader(nullptr);
+         base::span<const uint8_t> data;
+         if (!struct_reader.PopInt32(&width) ||
+             !struct_reader.PopInt32(&height) ||
+@@ -544,12 +528,10 @@
+ }
+ 
+ void StatusNotifierItemClient::OnLayoutResponse(
+-    base::WeakPtr<StatusNotifierItemClient> self,
+     base::OnceCallback<void(std::vector<SniMenuNode>)> done,
+     dbus::Response* response) {
+   std::vector<SniMenuNode> nodes;
+-  auto* client = self.get();
+-  if (client && response) {
++  if (response) {
+     dbus::MessageReader reader(response);
+     uint32_t revision = 0;
+     reader.PopUint32(&revision);
+@@ -557,7 +539,7 @@
+     if (reader.PopStruct(&layout_reader)) {
+       dbus::MessageReader children_reader(nullptr);
+       if (layout_reader.PopArray(&children_reader)) {
+-        client->OnMenuChildren(&children_reader, &nodes);
++        OnMenuChildren(&children_reader, &nodes);
+       }
+     }
+   }
+@@ -651,7 +633,6 @@
+                      weak_ptr_factory_.GetWeakPtr()));
+ }
+ 
+-void StatusNotifierItemClient::OnVoidResponse(
+-    base::WeakPtr<StatusNotifierItemClient>, dbus::Response* response) {}
++void StatusNotifierItemClient::OnVoidResponse(dbus::Response* response) {}
+ 
+ }  // namespace ash
+--- a/ash/system/tray/sni_tray_host.h
++++ b/ash/system/tray/sni_tray_host.h
+@@ -14,16 +14,23 @@
+ #include "base/containers/span.h"
+ #include "base/functional/callback.h"
+ #include "base/memory/raw_ptr.h"
++#include "base/memory/scoped_refptr.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chromeos/ash/components/dbus/services/cros_dbus_service.h"
+ #include "dbus/object_path.h"
+ #include "ui/gfx/image/image_skia.h"
+ 
+ namespace dbus {
++class Bus;
++class MessageReader;
+ class ObjectProxy;
+ class Response;
+ }  // namespace dbus
+ 
++namespace ui {
++class SimpleMenuModel;
++}  // namespace ui
++
+ namespace ash {
+ 
+ class ImagedTrayIcon;
+@@ -81,33 +88,25 @@
+   const std::string& destination() const { return destination_; }
+ 
+  private:
+-  void CallIconPixmap(base::WeakPtr<StatusNotifierItemClient> self,
+-                      base::OnceCallback<void(gfx::ImageSkia)> done);
+-  void OnIconPixmapRead(base::WeakPtr<StatusNotifierItemClient> self,
+-                        base::OnceCallback<void(ItemDetails)> done,
++  void CallIconPixmap(base::OnceCallback<void(gfx::ImageSkia)> done);
++  void OnIconPixmapRead(base::OnceCallback<void(ItemDetails)> done,
+                         ItemDetails details,
+                         gfx::ImageSkia image);
+-  void CallTooltip(base::WeakPtr<StatusNotifierItemClient> self,
+-                   base::OnceCallback<void(ItemDetails)> done,
++  void CallTooltip(base::OnceCallback<void(ItemDetails)> done,
+                    ItemDetails details);
+-  void OnIconNameResponse(base::WeakPtr<StatusNotifierItemClient> self,
+-                          base::OnceCallback<void(ItemDetails)> done,
++  void OnIconNameResponse(base::OnceCallback<void(ItemDetails)> done,
+                           dbus::Response* response);
+-  void OnIconPixmapResponse(base::WeakPtr<StatusNotifierItemClient> self,
+-                            base::OnceCallback<void(gfx::ImageSkia)> done,
++  void OnIconPixmapResponse(base::OnceCallback<void(gfx::ImageSkia)> done,
+                             dbus::Response* response);
+-  void OnTooltipResponse(base::WeakPtr<StatusNotifierItemClient> self,
+-                         base::OnceCallback<void(ItemDetails)> done,
++  void OnTooltipResponse(base::OnceCallback<void(ItemDetails)> done,
+                          ItemDetails details,
+                          dbus::Response* response);
+   void OnLayoutResponse(
+-      base::WeakPtr<StatusNotifierItemClient> self,
+       base::OnceCallback<void(std::vector<SniMenuNode>)> done,
+       dbus::Response* response);
+   void OnMenuChildren(dbus::MessageReader* children_reader,
+                       std::vector<SniMenuNode>* nodes);
+-  void OnVoidResponse(base::WeakPtr<StatusNotifierItemClient> self,
+-                      dbus::Response* response);
++  void OnVoidResponse(dbus::Response* response);
+ 
+   static gfx::ImageSkia ConvertArgbPixmap(int32_t width,
+                                           int32_t height,
+@@ -154,7 +153,6 @@
+     int64_t display_id = -1;
+     std::unique_ptr<StatusNotifierItemClient> client;
+     base::RepeatingClosure activate;
+-    std::unique_ptr<ui::SimpleMenuModel> menu_model;
+     std::unique_ptr<SniRemoteMenuDelegate> menu_delegate;
+   };
+ 
+--- a/build/config/ozone.gni
++++ b/build/config/ozone.gni
+@@ -23,6 +23,9 @@
+   # Remove when deprecated. (https://crbug.com/1122009)
+   ozone_platform_gbm = -1
+ 
++  # Enable libseat integration for unprivileged DRM-master and evdev access.
++  use_libseat = false
++
+   # Enable explicit apitrace (https://apitrace.github.io) loading.
+   # This requires apitrace library with additional bindings.
+   # See ChromeOS package for details:
+--- a/chrome/browser/apps/app_service/publishers/BUILD.gn
++++ b/chrome/browser/apps/app_service/publishers/BUILD.gn
+@@ -111,6 +111,7 @@
+       "//chromeos/ash/experiences/arc/session",
+       "//chromeos/ash/experiences/extensions/common",
+       "//components/app_constants",
++      "//components/exo",
+     ]
+ 
+     # Caused by KeyedService dependency. We should revisit to resolve this.
+--- a/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.cc
++++ b/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.cc
+@@ -7,12 +7,19 @@
+ #include <algorithm>
+ #include <cstdlib>
+ #include <cstring>
++#include <map>
++#include <optional>
++#include <set>
++#include <string>
+ #include <utility>
++#include <vector>
+ 
+ #include "base/files/file_enumerator.h"
+ #include "base/files/file_path.h"
++#include "base/files/file_path_watcher.h"
+ #include "base/files/file_util.h"
+ #include "base/process/launch.h"
++#include "base/process/process.h"
+ #include "base/strings/string_split.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "components/app_constants/constants.h"
+@@ -246,7 +253,7 @@
+     return;
+   }
+   base::Process process = base::LaunchProcess(args, base::LaunchOptions());
+-  process.Detach();
++  (void)process;
+ }
+ 
+ void XdgDesktopAppPublisher::LaunchAppWithParams(
+@@ -258,7 +265,7 @@
+   if (params.app_id.empty()) {
+     return;
+   }
+-  Launch(params.app_id, params.event_flags, apps::LaunchSource::kUnknown,
++  Launch(params.app_id, /*event_flags=*/0, params.launch_source,
+          /*window_info=*/nullptr);
+ }
+ 
+--- a/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h
++++ b/chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h
+@@ -6,10 +6,14 @@
+ #define CHROME_BROWSER_APPS_APP_SERVICE_PUBLISHERS_XDG_DESKTOP_APPS_H_
+ 
+ #include <map>
++#include <memory>
++#include <optional>
+ #include <set>
+ #include <string>
+ #include <vector>
+ 
++#include "base/files/file_path.h"
++#include "base/files/file_path_watcher.h"
+ #include "base/functional/callback.h"
+ #include "base/memory/weak_ptr.h"
+ #include "chrome/browser/apps/app_service/app_service_proxy_forward.h"
+@@ -36,6 +40,7 @@
+ 
+   XdgDesktopAppPublisher(const XdgDesktopAppPublisher&) = delete;
+   XdgDesktopAppPublisher& operator=(const XdgDesktopAppPublisher&) = delete;
++  ~XdgDesktopAppPublisher() override;
+ 
+   // apps::Publisher overrides:
+   void Launch(const std::string& app_id,
+--- a/chrome/browser/ui/BUILD.gn
++++ b/chrome/browser/ui/BUILD.gn
+@@ -948,6 +948,9 @@
+     if (is_win || is_mac || is_linux) {
+       deps += [ "//chrome/browser/ui/views/scheduled_restart" ]
+     }
++    if (is_chromeos) {
++      deps += [ "//ash/constants" ]
++    }
+   }
+ }
+ if (is_mac) {
+--- a/chrome/browser/ui/ash/shelf/app_service/app_service_app_window_crostini_tracker.cc
++++ b/chrome/browser/ui/ash/shelf/app_service/app_service_app_window_crostini_tracker.cc
+@@ -32,7 +32,6 @@
+ #include "chromeos/ash/components/browser_context_helper/browser_context_helper.h"
+ #include "chromeos/ash/components/browser_delegate/browser_controller.h"
+ #include "chromeos/ash/experiences/arc/arc_util.h"
+-#include "chrome/browser/apps/app_service/app_service_proxy_factory.h"
+ #include "chrome/browser/apps/app_service/publishers/xdg_desktop_apps.h"
+ #include "components/exo/permission.h"
+ #include "components/exo/shell_surface_util.h"
+--- a/chrome/browser/ui/ash/shelf/chrome_shelf_controller.cc
++++ b/chrome/browser/ui/ash/shelf/chrome_shelf_controller.cc
+@@ -5,6 +5,7 @@
+ #include "chrome/browser/ui/ash/shelf/chrome_shelf_controller.h"
+ 
+ #include <algorithm>
++#include <cstdlib>
+ #include <memory>
+ #include <optional>
+ #include <set>
+@@ -24,15 +25,13 @@
+ #include "ash/strings/grit/ash_strings.h"
+ #include "base/check_is_test.h"
+ #include "base/debug/dump_without_crashing.h"
++#include "base/files/file_util.h"
+ #include "base/functional/bind.h"
+ #include "base/functional/callback_helpers.h"
+ #include "base/memory/raw_ptr.h"
+ #include "base/scoped_observation.h"
+ #include "base/strings/pattern.h"
+-#include <cstdlib>
+-
+-#include "base/files/file_util.h"
+-#include "base/strings/string_split.h" 
++#include "base/strings/string_split.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/task/sequenced_task_runner.h"
+--- a/chrome/browser/ui/browser_commands.cc
++++ b/chrome/browser/ui/browser_commands.cc
+@@ -16,7 +16,6 @@
+ #if BUILDFLAG(IS_CHROMEOS)
+ #include "ash/constants/ash_switches.h"
+ #endif
+-#include "base/process/launch.h" 
+ 
+ #include "base/check.h"
+ #include "base/check_deref.h"
+@@ -30,6 +29,7 @@
+ #include "base/metrics/histogram_functions.h"
+ #include "base/metrics/histogram_macros.h"
+ #include "base/metrics/user_metrics.h"
++#include "base/process/launch.h"
+ #include "base/strings/escape.h"
+ #include "base/strings/utf_string_conversions.h"
+ #include "base/time/time.h"
+@@ -1240,7 +1240,7 @@
+       ui::PageTransitionFromInt(ui::PAGE_TRANSITION_AUTO_BOOKMARK |
+                                 ui::PAGE_TRANSITION_HOME_PAGE));
+   params.extra_headers = extra_headers;
+-  #if BUILDFLAG(IS_CHROMEOS)
++#if BUILDFLAG(IS_CHROMEOS)
+   if (base::CommandLine::ForCurrentProcess()->HasSwitch(
+           ash::switches::kAshShellOnly) &&
+       !(url.spec().rfind("chrome://os-settings", 0) == 0 ||
+--- a/components/exo/wayland/BUILD.gn
++++ b/components/exo/wayland/BUILD.gn
+@@ -191,6 +191,7 @@
+     "//third_party/wayland-protocols:single_pixel_buffer",
+     "//third_party/wayland-protocols:stylus_protocol",
+     "//third_party/wayland-protocols:stylus_tools_protocol",
++    "//third_party/wayland-protocols:tablet_protocol",
+     "//third_party/wayland-protocols:text_input_extension_protocol",
+     "//third_party/wayland-protocols:text_input_protocol",
+     "//third_party/wayland-protocols:touchpad_haptics_protocol",
+@@ -415,6 +416,7 @@
+     "//third_party/wayland-protocols:single_pixel_buffer",
+     "//third_party/wayland-protocols:stylus_protocol",
+     "//third_party/wayland-protocols:stylus_tools_protocol",
++    "//third_party/wayland-protocols:tablet_protocol",
+     "//third_party/wayland-protocols:text_input_extension_protocol",
+     "//third_party/wayland-protocols:text_input_protocol",
+     "//third_party/wayland-protocols:touchpad_haptics_protocol",
+--- a/components/exo/wayland/server.cc
++++ b/components/exo/wayland/server.cc
+@@ -48,11 +48,13 @@
+ #include "ash/constants/ash_features.h"
+ #include "base/command_line.h"
+ #include "base/containers/flat_set.h"
++#include "base/containers/span.h"
+ #include "base/files/file_path.h"
+ #include "base/files/file_util.h"
+ #include "base/no_destructor.h"
+ #include "base/posix/eintr_wrapper.h"
+ #include "base/rand_util.h"
++#include "base/strings/string_number_conversions.h"
+ #include "base/strings/string_util.h"
+ #include "base/strings/stringprintf.h"
+ #include "base/system/sys_info.h"
+@@ -149,6 +151,17 @@
+   return 14;
+ }
+ 
++// Forward declarations for protocol implementation structs defined later in
++// this file.
++extern const struct xdg_activation_token_v1_interface token_v1_implementation;
++extern const struct zwp_primary_selection_source_v1_interface
++    primary_selection_source_impl;
++extern const struct zwp_primary_selection_device_v1_interface
++    primary_selection_device_impl;
++extern const struct xdg_toplevel_drag_v1_interface toplevel_drag_impl;
++extern const struct zxdg_exported_v2_interface exported_impl;
++extern const struct wp_cursor_shape_device_v1_interface cursor_shape_device_impl;
++
+ // ---------------------------------------------------------------------------
+ // xdg_activation_v1: lets Wayland clients ask the compositor to activate a
+ // surface, so Linux apps can be activated by the compositor (e.g. focus an
+@@ -180,7 +193,11 @@
+   // xdg_activation_token_v1::commit(): the token is committed; notify any
+   // waiting client that the token is done (protocol event, version 2).
+   void Commit() {
+-    xdg_activation_token_v1_send_done(resource_);
++    static uint64_t token_counter = 0;
++    ++token_counter;
++    const std::string token =
++        base::HexEncode(base::byte_span_from_ref(token_counter));
++    xdg_activation_token_v1_send_done(resource_, token.c_str());
+     wl_client_flush(wl_resource_get_client(resource_));
+   }
+ 
+@@ -251,8 +268,8 @@
+                          uint32_t id) {
+   wl_resource* resource = wl_resource_create(
+       client, &xdg_activation_v1_interface, std::min(2u, version), id);
+-  wl_resource_set_implementation(resource, &xdg_activation_v1_implementation,
+-                                 nullptr, nullptr);
++  SetImplementation(resource, &xdg_activation_v1_implementation,
++                    std::make_unique<WaylandXdgActivationV1>());
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -301,13 +318,16 @@
+ 
+ class WaylandPrimarySelectionManagerV1 {
+  public:
++  explicit WaylandPrimarySelectionManagerV1(wl_resource* resource)
++      : resource_(resource) {}
++
+   void CreateSource(uint32_t id) {
+     wl_client* client = wl_resource_get_client(resource_);
+     wl_resource* source = wl_resource_create(
+         client, &zwp_primary_selection_source_v1_interface, 1, id);
+-    wl_resource_set_implementation(
++    SetImplementation(
+         source, &primary_selection_source_impl,
+-        std::make_unique<WaylandPrimarySelectionSourceV1>(source), nullptr);
++        std::make_unique<WaylandPrimarySelectionSourceV1>(source));
+   }
+ 
+   void GetDevice(uint32_t id, wl_resource* seat_resource) {
+@@ -318,9 +338,9 @@
+     wl_resource* device =
+         wl_resource_create(client, &zwp_primary_selection_device_v1_interface,
+                            1, id);
+-    wl_resource_set_implementation(
++    SetImplementation(
+         device, &primary_selection_device_impl,
+-        std::make_unique<WaylandPrimarySelectionDeviceV1>(device), nullptr);
++        std::make_unique<WaylandPrimarySelectionDeviceV1>(device));
+   }
+ 
+  private:
+@@ -390,7 +410,7 @@
+       client, &zwp_primary_selection_device_manager_v1_interface,
+       std::min(1u, version), id);
+   SetImplementation(resource, &primary_selection_manager_impl,
+-                   std::make_unique<WaylandPrimarySelectionManagerV1>());
++                    std::make_unique<WaylandPrimarySelectionManagerV1>(resource));
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -400,41 +420,37 @@
+ class WaylandToplevelDragV1 {
+  public:
+   WaylandToplevelDragV1(wl_resource* resource,
+-                        wl_resource* toplevel_resource,
+-                        uint32_t serial)
+-      : resource_(resource), toplevel_(toplevel_resource), serial_(serial) {}
+-
+-  // xdg_toplevel_drag_v1::attach(surface, x, y): the client attaches a drag
+-  // surface to this toplevel so the compositor can start a drag on it.
+-  void Attach(wl_resource* surface, int32_t x, int32_t y) {
+-    drag_surface_ = surface;
+-    drag_x_ = x;
+-    drag_y_ = y;
++                        wl_resource* data_source_resource)
++      : resource_(resource), data_source_(data_source_resource) {}
++
++  // xdg_toplevel_drag_v1::attach(toplevel, x_offset, y_offset): the client
++  // attaches a toplevel to this drag so the compositor can start a drag on it.
++  void Attach(wl_resource* toplevel, int32_t x_offset, int32_t y_offset) {
++    toplevel_ = toplevel;
++    drag_x_ = x_offset;
++    drag_y_ = y_offset;
+   }
+ 
+  private:
+   raw_ptr<wl_resource, DanglingUntriaged> resource_;
+-  raw_ptr<wl_resource, DanglingUntriaged> toplevel_;
+-  raw_ptr<wl_resource, DanglingUntriaged> drag_surface_ = nullptr;
++  raw_ptr<wl_resource, DanglingUntriaged> data_source_ = nullptr;
++  raw_ptr<wl_resource, DanglingUntriaged> toplevel_ = nullptr;
+   int32_t drag_x_ = 0;
+   int32_t drag_y_ = 0;
+-  uint32_t serial_ = 0;
+ };
+ 
+ class WaylandToplevelDragManagerV1 {
+  public:
+-  void GetXdgToplevelDrag(uint32_t id,
+-                          wl_resource* toplevel_resource,
+-                          wl_resource* surface,
+-                          uint32_t serial) {
+-    wl_client* client = wl_resource_get_client(toplevel_resource);
++  explicit WaylandToplevelDragManagerV1(wl_resource* resource)
++      : resource_(resource) {}
++
++  void GetXdgToplevelDrag(uint32_t id, wl_resource* data_source) {
++    wl_client* client = wl_resource_get_client(resource_);
+     wl_resource* resource = wl_resource_create(
+         client, &xdg_toplevel_drag_v1_interface, 1, id);
+-    wl_resource_set_implementation(
++    SetImplementation(
+         resource, &toplevel_drag_impl,
+-        std::make_unique<WaylandToplevelDragV1>(resource, toplevel_resource,
+-                                                serial),
+-        nullptr);
++        std::make_unique<WaylandToplevelDragV1>(resource, data_source));
+   }
+ 
+  private:
+@@ -459,13 +475,11 @@
+ void toplevel_drag_manager_get_xdg_toplevel_drag(wl_client* client,
+                                                  wl_resource* resource,
+                                                  uint32_t id,
+-                                                 wl_resource* toplevel,
+-                                                 wl_resource* surface,
+-                                                 uint32_t serial) {
++                                                 wl_resource* data_source) {
+   WaylandToplevelDragManagerV1* manager =
+       GetUserDataAs<WaylandToplevelDragManagerV1>(resource);
+   CHECK(manager);
+-  manager->GetXdgToplevelDrag(id, toplevel, surface, serial);
++  manager->GetXdgToplevelDrag(id, data_source);
+ }
+ 
+ void toplevel_drag_manager_destroy(wl_client* client, wl_resource* resource) {
+@@ -483,7 +497,7 @@
+       client, &xdg_toplevel_drag_manager_v1_interface, std::min(1u, version),
+       id);
+   SetImplementation(resource, &toplevel_drag_manager_impl,
+-                   std::make_unique<WaylandToplevelDragManagerV1>());
++                    std::make_unique<WaylandToplevelDragManagerV1>(resource));
+ }
+ 
+ // ---------------------------------------------------------------------------
+@@ -511,7 +525,7 @@
+     std::string handle;
+     do {
+       ++counter;
+-      handle = base::HexEncode(&counter, sizeof(counter));
++      handle = base::HexEncode(base::byte_span_from_ref(counter));
+     } while (handles_.count(handle));
+     handles_.insert(handle);
+ 
+@@ -588,10 +602,11 @@
+ void xdg_foreign_importer_import_toplevel(wl_client* client,
+                                           wl_resource* resource,
+                                           uint32_t id,
+-                                          wl_resource* surface) {
++                                          const char* handle) {
++  (void)handle;
+   wl_resource* imported =
+       wl_resource_create(client, &zxdg_imported_v2_interface, 1, id);
+-  SetImplementation(resource, &imported_impl,
++  SetImplementation(imported, &imported_impl,
+                     std::make_unique<WaylandXdgForeignImportedV2>(imported));
+   wl_client_flush(client);
+ }
+@@ -643,9 +658,8 @@
+     wl_client* client = wl_resource_get_client(resource);
+     wl_resource* device =
+         wl_resource_create(client, &wp_cursor_shape_device_v1_interface, 2, id);
+-    wl_resource_set_implementation(device, &cursor_shape_device_impl,
+-                                   std::make_unique<WaylandCursorShapeDeviceV1>(device),
+-                                   nullptr);
++    SetImplementation(device, &cursor_shape_device_impl,
++                      std::make_unique<WaylandCursorShapeDeviceV1>(device));
+   }
+ };
+ 
+@@ -674,7 +688,9 @@
+ 
+ void cursor_shape_device_set_shape(wl_client* client,
+                                    wl_resource* resource,
++                                   uint32_t serial,
+                                    uint32_t shape) {
++  (void)serial;
+   GetUserDataAs<WaylandCursorShapeDeviceV1>(resource)->SetShape(shape);
+ }
+ 
+--- a/components/exo/wayland/zwp_text_input_manager_v3.cc
++++ b/components/exo/wayland/zwp_text_input_manager_v3.cc
+@@ -12,6 +12,7 @@
+ #include "components/exo/text_input.h"
+ #include "components/exo/wayland/server_util.h"
+ 
++extern "C" {
+ extern const struct wl_interface zwp_input_method_v2_interface;
+ 
+ const struct wl_interface zwp_input_method_manager_v2_interface = {
+@@ -20,6 +21,7 @@
+     "zwp_input_method_v2", 1, 0, nullptr, 0, nullptr};
+ const struct wl_interface zwp_virtual_keyboard_v1_interface = {
+     "zwp_virtual_keyboard_v1", 1, 0, nullptr, 0, nullptr};
++}
+ 
+ namespace exo::wayland {
+ namespace {
+@@ -147,7 +149,7 @@
+ // zwp_input_method_manager_v2 / zwp_input_method_v2
+ namespace {
+ 
+-struct zwp_input_method_v2_interface {
++struct ZwpInputMethodV2Ops {
+   void (*activate)(wl_client*, wl_resource*);
+   void (*deactivate)(wl_client*, wl_resource*);
+   void (*commit_string)(wl_client*, wl_resource*, const char* text);
+@@ -180,7 +182,7 @@
+   wl_resource_destroy(resource);
+ }
+ 
+-const struct zwp_input_method_v2_interface input_method_v2_impl = {
++const struct ZwpInputMethodV2Ops input_method_v2_impl = {
+     im2_activate, im2_deactivate, im2_commit_string, im2_set_composition,
+     im2_destroy};
+ 
+@@ -188,8 +190,8 @@
+                                   wl_resource* resource,
+                                   uint32_t id,
+                                   wl_resource*) {
+-  wl_resource* method = wl_resource_create(client, &zwp_input_method_v2_interface,
+-                                           1, id);
++  wl_resource* method = wl_resource_create(
++      client, &::zwp_input_method_v2_interface, 1, id);
+   SetImplementation(method, &input_method_v2_impl,
+                     std::make_unique<WaylandInputMethodV2>(method));
+ }
+@@ -197,13 +199,13 @@
+   wl_resource_destroy(resource);
+ }
+ 
+-struct zwp_input_method_manager_v2_interface {
++struct ZwpInputMethodManagerV2Ops {
+   void (*get_input_method)(wl_client*, wl_resource*, uint32_t id,
+                            wl_resource* text_input);
+   void (*destroy)(wl_client*, wl_resource*);
+ };
+ 
+-const struct zwp_input_method_manager_v2_interface
++const struct ZwpInputMethodManagerV2Ops
+     input_method_manager_v2_impl = {im2_manager_get_input_method,
+                                     im2_manager_destroy};
+ 
+@@ -212,14 +214,14 @@
+ void bind_input_method_manager_v2(wl_client* client, void* data,
+                                   uint32_t version, uint32_t id) {
+   wl_resource* resource = wl_resource_create(
+-      client, &zwp_input_method_manager_v2_interface, 1, id);
++      client, &::zwp_input_method_manager_v2_interface, 1, id);
+   wl_resource_set_implementation(resource, &input_method_manager_v2_impl,
+                                  data, nullptr);
+ }
+ 
+ // ---------------------------------------------------------------------------
+ // zwp_virtual_keyboard_v1
+-struct zwp_virtual_keyboard_v1_interface {
++struct ZwpVirtualKeyboardV1Ops {
+   void (*keysym)(wl_client*, wl_resource*, int32_t keysym, uint32_t pressed,
+                  uint32_t time);
+   void (*modifier)(wl_client*, wl_resource*, uint32_t serial, uint32_t mods,
+@@ -250,7 +252,7 @@
+   wl_resource_destroy(resource);
+ }
+ 
+-const struct zwp_virtual_keyboard_v1_interface virtual_keyboard_v1_impl = {
++const struct ZwpVirtualKeyboardV1Ops virtual_keyboard_v1_impl = {
+     vk_keysym, vk_modifier, vk_done, vk_destroy};
+ 
+ }  // namespace
+@@ -258,7 +260,7 @@
+ void bind_virtual_keyboard_v1(wl_client* client, void* data, uint32_t version,
+                               uint32_t id) {
+   wl_resource* resource = wl_resource_create(
+-      client, &zwp_virtual_keyboard_v1_interface, 1, id);
++      client, &::zwp_virtual_keyboard_v1_interface, 1, id);
+   wl_resource_set_implementation(resource, &virtual_keyboard_v1_impl,
+                                  data, nullptr);
+ }
+--- a/ui/events/ozone/evdev/BUILD.gn
++++ b/ui/events/ozone/evdev/BUILD.gn
+@@ -4,6 +4,7 @@
+ 
+ import("//build/config/chromeos/args.gni")
+ import("//build/config/linux/pkg_config.gni")
++import("//build/config/ozone.gni")
+ import("//build/config/ui.gni")
+ 
+ assert(use_ozone && (is_linux || is_chromeos))
+@@ -43,6 +44,16 @@
+   }
+ }
+ 
++if (use_libseat) {
++  pkg_config("libseat") {
++    packages = [ "libseat" ]
++  }
++
++  config("libseat_config") {
++    defines = [ "USE_LIBSEAT" ]
++  }
++}
++
+ component("evdev") {
+   output_name = "events_ozone_evdev"
+ 
+@@ -208,6 +219,11 @@
+     ]
+   }
+ 
++  if (use_libseat) {
++    configs += [ ":libseat" ]
++    public_configs += [ ":libseat_config" ]
++  }
++
+   visibility += [
+     "//ash/webui/diagnostics_ui/*",
+     "//ui/chromeos/*",
+--- a/ui/events/ozone/evdev/input_device_opener_evdev.cc
++++ b/ui/events/ozone/evdev/input_device_opener_evdev.cc
+@@ -5,6 +5,8 @@
+ #include "ui/events/ozone/evdev/input_device_opener_evdev.h"
+ 
+ #include <fcntl.h>
++#include <sys/ioctl.h>
++#include <time.h>
+ 
+ #include <memory>
+ 
+@@ -35,6 +37,12 @@
+ #define EVIOCSCLOCKID _IOW('E', 0xa0, int)
+ #endif
+ 
++#if defined(USE_LIBSEAT)
++extern "C" {
++#include <libseat.h>
++}
++#endif
++
+ namespace ui {
+ 
+ #if defined(USE_LIBSEAT)
+--- a/ui/ozone/platform/drm/BUILD.gn
++++ b/ui/ozone/platform/drm/BUILD.gn
+@@ -16,6 +16,16 @@
+ 
+ visibility = [ "//ui/ozone/*" ]
+ 
++if (use_libseat) {
++  pkg_config("libseat") {
++    packages = [ "libseat" ]
++  }
++
++  config("libseat_config") {
++    defines = [ "USE_LIBSEAT" ]
++  }
++}
++
+ source_set("gbm") {
+   sources = [
+     "client_native_pixmap_factory_drm.cc",
+@@ -189,6 +199,11 @@
+     # Enable VLOG(1) so that they are included in field feedbacks.
+     "ENABLED_VLOG_LEVEL=1",
+   ]
++
++  if (use_libseat) {
++    configs += [ ":libseat" ]
++    configs += [ ":libseat_config" ]
++  }
+ }
+ 
+ source_set("gbm_unittests") {
+--- a/ui/ozone/platform/drm/host/drm_display_host_manager.cc
++++ b/ui/ozone/platform/drm/host/drm_display_host_manager.cc
+@@ -9,6 +9,7 @@
+ #include <xf86drm.h>
+ 
+ #include <array>
++#include <atomic>
+ #include <memory>
+ #include <string_view>
+ #include <utility>
+@@ -37,13 +38,19 @@
+ #include "ui/events/ozone/evdev/input_device_opener_evdev.h"
+ 
+ #if defined(USE_LIBSEAT)
++extern "C" {
+ #include <libseat.h>
++}
+ #endif
+ 
+ namespace ui {
+ 
+ namespace {
+ 
++#if defined(USE_LIBSEAT)
++std::atomic<struct libseat*> g_libseat_seat{nullptr};
++#endif
++
+ constexpr int kDriverReadySleepMs = 100;
+ 
+ typedef base::OnceCallback<void(const base::FilePath&,
+@@ -135,7 +142,22 @@
+   // indefinitely.
+   while (!allow_unauthenticated || num_auth_attempts < kMaxAuthAttempts) {
+     scoped_fd.reset();
+-    int fd = HANDLE_EINTR(open(dev_path.value().c_str(), O_RDWR | O_CLOEXEC));
++    int fd = -1;
++#if defined(USE_LIBSEAT)
++    struct libseat* seat =
++        g_libseat_seat.load(std::memory_order_acquire);
++    if (seat) {
++      int raw_fd = -1;
++      int dev_id =
++          libseat_open_device(seat, dev_path.value().c_str(), &raw_fd);
++      if (dev_id >= 0 && raw_fd >= 0) {
++        fd = raw_fd;
++      }
++    }
++#endif
++    if (fd < 0) {
++      fd = HANDLE_EINTR(open(dev_path.value().c_str(), O_RDWR | O_CLOEXEC));
++    }
+     if (fd < 0) {
+       PLOG(ERROR) << "Failed to open " << dev_path.value();
+       return nullptr;
+@@ -205,17 +227,6 @@
+     return nullptr;
+   }
+ 
+-  #if defined(USE_LIBSEAT)
+-  if (libseat_seat_) {
+-    int raw_fd = -1;
+-    int dev_id =
+-        libseat_open_device(libseat_seat_, dev_path.value().c_str(), &raw_fd);
+-    if (dev_id < 0) {
+-      LOG(ERROR) << "libseat_open_device failed for " << dev_path.value();
+-    }
+-  }
+-#endif
+-
+   return drm;
+ }
+ 
+@@ -395,6 +406,7 @@
+     libseat_seat_ = libseat_open_seat(&kLibseatListener, nullptr);
+     if (libseat_seat_) {
+       LOG(INFO) << "libseat: unprivileged KMS and VT switching enabled";
++      g_libseat_seat.store(libseat_seat_, std::memory_order_release);
+       InputDeviceOpenerEvdev::SetLibseatSeat(libseat_seat_);
+     }
+   }
+@@ -404,6 +416,8 @@
+ DrmDisplayHostManager::~DrmDisplayHostManager() {
+ #if defined(USE_LIBSEAT)
+   if (libseat_seat_) {
++    InputDeviceOpenerEvdev::SetLibseatSeat(nullptr);
++    g_libseat_seat.store(nullptr, std::memory_order_release);
+     libseat_close_seat(libseat_seat_);
+     libseat_seat_ = nullptr;
+   }
+--- a/ui/ozone/platform/drm/host/drm_display_host_manager.h
++++ b/ui/ozone/platform/drm/host/drm_display_host_manager.h
+@@ -22,7 +22,9 @@
+ #include "ui/ozone/public/ozone_platform.h"
+ 
+ #if defined(USE_LIBSEAT)
++extern "C" {
+ #include <libseat.h>
++}
+ #endif
+ 
+ namespace ui {

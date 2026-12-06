@@ -1,36 +1,169 @@
 --- a/build/config/BUILDCONFIG.gn
 +++ b/build/config/BUILDCONFIG.gn
-@@ -837,7 +837,54 @@
- # The invoker can override the type of the target in the non-component-build
- # case by setting static_component_type to either "source_set" or
- # "static_library". If unset, the default will be used.
+@@ -578,12 +578,58 @@ TESTONLY_AND_VISIBILITY = [
+ #   strict_deps: If false, the strict deps check will be disabled even when the
+ #       feature is enabled in args.gn.
+ #       This is true by default.
 +import("//build/config/ash_prebuilt_labels.gni")
 +
 +declare_args() {
-+  # Decoupled Ash build: consume prebuilt component .so libraries installed in
-+  # /usr/lib/chromium-ash-de instead of compiling them in the target toolchain.
++  # Decoupled Ash build: consume prebuilt component and shared_library .so
++  # libraries installed in /usr/lib/chromium-ash-de instead of compiling them
++  # in the target toolchain.
 +  ash_prebuilt_all = false
 +
 +  # Labels to build from source even when ash_prebuilt_all is true (e.g., the
-+  # component currently being built by a per-component PKGBUILD).
++  # target currently being built by a per-component PKGBUILD).
 +  ash_prebuilt_exclude = []
 +}
 +
+ foreach(_target_type,
+         [
+           "source_set",
+           "static_library",
+         ]) {
+   template(_target_type) {
++    _ash_ss_stub = false
++    if (ash_prebuilt_all && current_toolchain == default_toolchain &&
++        ash_prebuilt_internal_source_sets != []) {
++      _ash_ss_lbl = get_label_info(":$target_name", "label_no_toolchain")
++      _ash_ss_m = filter_include(ash_prebuilt_internal_source_sets,
++                                 [ "${_ash_ss_lbl}=*" ])
++      if (_ash_ss_m != []) {
++        _ash_ss_owner = string_replace(_ash_ss_m[0], "${_ash_ss_lbl}=", "")
++        if (filter_include([ _ash_ss_owner ], ash_prebuilt_labels) != [] &&
++            filter_include([ _ash_ss_owner ], ash_prebuilt_exclude) == []) {
++          _ash_ss_stub = true
++        }
++      }
++      not_needed([
++                   "_ash_ss_lbl",
++                   "_ash_ss_m",
++                 ])
++    }
++    if (_ash_ss_stub) {
++      not_needed(invoker, "*")
++      group(target_name) {
++        forward_variables_from(invoker,
++                               [
++                                 "public_deps",
++                                 "data_deps",
++                                 "visibility",
++                                 "testonly",
++                                 "public_configs",
++                                 "all_dependent_configs",
++                                 "assert_no_deps",
++                               ])
++      }
++    } else {
+     target(_target_type, target_name) {
+       forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
+       forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
+@@ -666,6 +712,7 @@ foreach(_target_type,
+         inputs += [ clang_raw_ptr_plugin_config_file ]
+       }
+     }
++    }
+   }
+ }
+ 
+@@ -691,6 +738,62 @@ foreach(_target_type,
+     # Alias "target_name" because it is clobbered by forward_variables_from().
+     _target_name = target_name
+ 
++    _ash_prebuilt_match = []
++    if (_target_type == "shared_library" && ash_prebuilt_all &&
++        current_toolchain == default_toolchain) {
++      _ash_lbl = get_label_info(":$_target_name", "label_no_toolchain")
++      if (filter_include([ _ash_lbl ], ash_prebuilt_labels) == [ _ash_lbl ] &&
++          filter_include([ _ash_lbl ], ash_prebuilt_exclude) == []) {
++        _ash_prebuilt_match =
++            filter_include(ash_prebuilt_lib_entries, [ "${_ash_lbl}=*" ])
++      }
++      if (_ash_prebuilt_match == []) {
++        not_needed([ "_ash_lbl" ])
++      }
++    }
++
++    if (_ash_prebuilt_match != []) {
++      not_needed(invoker, "*")
++      _ash_so_name =
++          string_replace(_ash_prebuilt_match[0], "${_ash_lbl}=", "")
++      _ash_so_path = "/usr/lib/chromium-ash-de/${_ash_so_name}"
++      config("${_target_name}_ash_prebuilt_cfg") {
++        libs = [ _ash_so_path ]
++        ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
++      }
++      _ash_needs_out_copy =
++          _ash_so_name == "libEGL.so" || _ash_so_name == "libGLESv2.so" ||
++          _ash_so_name == "libvk_swiftshader.so"
++      if (_ash_needs_out_copy) {
++        copy("${_target_name}_ash_prebuilt_copy") {
++          forward_variables_from(invoker, [ "testonly" ])
++          sources = [ _ash_so_path ]
++          outputs = [ "$root_out_dir/${_ash_so_name}" ]
++        }
++      }
++      group(_target_name) {
++        forward_variables_from(invoker,
++                               [
++                                 "public_deps",
++                                 "data_deps",
++                                 "visibility",
++                                 "testonly",
++                                 "public_configs",
++                                 "assert_no_deps",
++                               ])
++        if (_ash_needs_out_copy) {
++          if (!defined(public_deps)) {
++            public_deps = []
++          }
++          public_deps += [ ":${_target_name}_ash_prebuilt_copy" ]
++        }
++        _ash_adc = [ ":${_target_name}_ash_prebuilt_cfg" ]
++        if (defined(invoker.all_dependent_configs)) {
++          _ash_adc += invoker.all_dependent_configs
++        }
++        all_dependent_configs = _ash_adc
++      }
++    } else {
+     target(_target_type, _target_name) {
+       forward_variables_from(invoker,
+                              "*",
+@@ -819,6 +922,7 @@ foreach(_target_type,
+         }
+       }
+     }
++    }
+   }
+ }
+ 
+@@ -838,6 +942,48 @@ foreach(_target_type,
+ # case by setting static_component_type to either "source_set" or
+ # "static_library". If unset, the default will be used.
  template("component") {
-+  _ash_lbl = get_label_info(":$target_name", "label_no_toolchain")
-+  if (ash_prebuilt_all && current_toolchain == default_toolchain &&
-+      filter_include([ _ash_lbl ], ash_prebuilt_labels) == [ _ash_lbl ] &&
-+      filter_include([ _ash_lbl ], ash_prebuilt_exclude) == []) {
++  _ash_prebuilt_match = []
++  if (ash_prebuilt_all && current_toolchain == default_toolchain) {
++    _ash_lbl = get_label_info(":$target_name", "label_no_toolchain")
++    if (filter_include([ _ash_lbl ], ash_prebuilt_labels) == [ _ash_lbl ] &&
++        filter_include([ _ash_lbl ], ash_prebuilt_exclude) == []) {
++      _ash_prebuilt_match =
++          filter_include(ash_prebuilt_lib_entries, [ "${_ash_lbl}=*" ])
++    }
++    if (_ash_prebuilt_match == []) {
++      not_needed([ "_ash_lbl" ])
++    }
++  }
++  if (_ash_prebuilt_match != []) {
 +    # Decoupled Ash build: this component ships as a prebuilt .so in
 +    # /usr/lib/chromium-ash-de. Emit a group that links the installed .so and
 +    # forwards the invoker's exported interface (public_deps/public_configs/
 +    # all_dependent_configs).
 +    not_needed(invoker, "*")
 +    config("${target_name}_ash_prebuilt_cfg") {
-+      _ash_entry = filter_include(ash_prebuilt_lib_entries, [ "${_ash_lbl}=*" ])
 +      libs = [
 +        "/usr/lib/chromium-ash-de/" +
-+            string_replace(_ash_entry[0], "${_ash_lbl}=", ""),
++            string_replace(_ash_prebuilt_match[0], "${_ash_lbl}=", ""),
 +      ]
 +      ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
 +    }
@@ -43,7 +176,6 @@
 +                               "testonly",
 +                               "public_configs",
 +                               "assert_no_deps",
-+                               "check_includes",
 +                             ])
 +      _ash_adc = [ ":${target_name}_ash_prebuilt_cfg" ]
 +      if (defined(invoker.all_dependent_configs)) {
@@ -55,7 +187,7 @@
    if (is_component_build) {
      _component_mode = "shared_library"
  
-@@ -869,6 +916,7 @@
+@@ -869,6 +1015,7 @@ template("component") {
      forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
      forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
    }

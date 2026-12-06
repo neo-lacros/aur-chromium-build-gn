@@ -1,0 +1,15 @@
+--- a/chrome/browser/ash/eol/eol_notification.cc
++++ b/chrome/browser/ash/eol/eol_notification.cc
+@@ -85,8 +85,10 @@
+ void EolNotification::OnEolInfo(UpdateEngineClient::EolInfo eol_info) {
+   MaybeShowEolNotification(eol_info.eol_date);
+ 
+-  auto* context = BrowserContextHelper::Get()->GetBrowserContextByUser(user_);
+-  ExtendedUpdatesController::Get()->OnEolInfo(context, eol_info);
++  // Standalone Ash runs without a ChromeOS session manager or update engine,
++  // so BrowserContextHelper has nothing to resolve here; the extended-updates
++  // controller path is a no-op for this build.
++  return;
+ }
+ 
+ void EolNotification::MaybeShowEolNotification(base::Time eol_date) {

@@ -1,0 +1,59 @@
+--- /dev/null
++++ b/ash/BUILD_ash_standalone.gn
+@@ -0,0 +1,45 @@
++# Arch Linux standalone ash-de build configuration.
++# This file is overlaid at the top level of the Chromium source tree.
++
++import("//build/config/ozone.gni")
++
++declare_args() {
++  # When true, build the Ash desktop-environment shell suitable for running
++  # as a standalone Wayland compositor on a standard Linux distribution
++  # (Arch Linux, Fedora, etc.) instead of inside ChromeOS.
++  enable_ash_fdo_desktop = true
++
++  # libseat integration for unprivileged DRM-master and VT switching.
++  use_libseat = true
++
++  # Never use the ChromeOS sysroot on a native Arch build.
++  use_sysroot = false
++}
++
++# Propagate USE_LIBSEAT define when the GN arg is set.
++config("libseat_config") {
++  if (use_libseat) {
++    defines = [ "USE_LIBSEAT" ]
++    libs = [ "seat" ]
++  }
++}
++
++# Clean ash-shell defaults: component build, low-RAM friendly, ChromeOS target.
++config("ash_arch_standalone_defaults") {
++  defines = []
++  if (enable_ash_fdo_desktop) {
++    defines += [ "ASH_FDO_DESKTOP=1" ]
++  }
++}
++
++group("ash_standalone_all") {
++  deps = [
++    "//ash",
++    "//chrome",
++    "//components/exo",
++    "//components/exo/wayland",
++  ]
++  if (use_libseat) {
++    all_dependent_configs = [ ":libseat_config" ]
++  }
++}
+--- /dev/null
++++ b/ash/shell_ash_fdo_desktop.cc
+@@ -0,0 +1,8 @@
++// Arch standalone: skip Chrome OS board-specific initialization that would
++// fail on a generic Linux kernel / userspace.
++#if defined(ASH_FDO_DESKTOP)
++// Placeholder: board-specific CrOS daemons (cryptohomed, session_manager,
++// shill, etc.) are not expected to be running. The shell delegates already
++// handle this via ShellDelegate stubs, so no extra code is needed here
++// beyond the define guard.
++#endif

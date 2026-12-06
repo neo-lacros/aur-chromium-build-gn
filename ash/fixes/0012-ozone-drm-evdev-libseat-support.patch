@@ -1,0 +1,190 @@
+--- a/ui/ozone/platform/drm/host/drm_display_host_manager.h
++++ b/ui/ozone/platform/drm/host/drm_display_host_manager.h
+@@ -21,6 +21,10 @@
+ #include "ui/ozone/platform/drm/host/gpu_thread_observer.h"
+ #include "ui/ozone/public/ozone_platform.h"
+ 
++#if defined(USE_LIBSEAT)
++#include <libseat.h>
++#endif
++
+ namespace ui {
+ 
+ class DeviceManager;
+@@ -81,6 +85,12 @@
+   void GpuShouldDisplayEventTriggerConfiguration(bool should_trigger);
+ 
+  private:
++  // Opens a libseat seat when USE_LIBSEAT is defined so DrmDisplayHostManager
++  // and input openers can use unprivileged KMS and VT switching on Arch Linux
++  // without frecon. Not owned by the manager.
++  void InitLibseatSeat();
++
++ private:
+   struct DisplayEvent {
+     DisplayEvent(DeviceEvent::ActionType action_type,
+                  const base::FilePath& path,
+@@ -153,6 +163,11 @@
+   // Used to disable input devices when the display is externally controlled.
+   std::unique_ptr<ScopedDisableInputDevices> scoped_input_devices_disabler_;
+ 
++#if defined(USE_LIBSEAT)
++  // The libseat seat, if one was opened for VT switching.
++  struct libseat* libseat_seat_ = nullptr;
++#endif
++
+   base::WeakPtrFactory<DrmDisplayHostManager> weak_ptr_factory_{this};
+ };
+ 
+--- a/ui/ozone/platform/drm/host/drm_display_host_manager.cc
++++ b/ui/ozone/platform/drm/host/drm_display_host_manager.cc
+@@ -34,6 +34,11 @@
+ #include "ui/ozone/platform/drm/host/drm_display_host.h"
+ #include "ui/ozone/platform/drm/host/drm_native_display_delegate.h"
+ #include "ui/ozone/platform/drm/host/gpu_thread_adapter.h"
++#include "ui/events/ozone/evdev/input_device_opener_evdev.h"
++
++#if defined(USE_LIBSEAT)
++#include <libseat.h>
++#endif
+ 
+ namespace ui {
+ 
+@@ -200,6 +205,17 @@
+     return nullptr;
+   }
+ 
++  #if defined(USE_LIBSEAT)
++  if (libseat_seat_) {
++    int raw_fd = -1;
++    int dev_id =
++        libseat_open_device(libseat_seat_, dev_path.value().c_str(), &raw_fd);
++    if (dev_id < 0) {
++      LOG(ERROR) << "libseat_open_device failed for " << dev_path.value();
++    }
++  }
++#endif
++
+   return drm;
+ }
+ 
+@@ -356,7 +372,42 @@
+   }
+ }
+ 
++#if defined(USE_LIBSEAT)
++namespace {
++
++void OnLibseatEnableSeat(struct libseat* seat, void* userdata) {}
++
++void OnLibseatDisableSeat(struct libseat* seat, void* userdata) {
++  libseat_disable_seat(seat);
++}
++
++const struct libseat_seat_listener kLibseatListener = {
++    .enable_seat = OnLibseatEnableSeat,
++    .disable_seat = OnLibseatDisableSeat,
++};
++
++}  // namespace
++#endif
++
++void DrmDisplayHostManager::InitLibseatSeat() {
++#if defined(USE_LIBSEAT)
++  if (!libseat_seat_) {
++    libseat_seat_ = libseat_open_seat(&kLibseatListener, nullptr);
++    if (libseat_seat_) {
++      LOG(INFO) << "libseat: unprivileged KMS and VT switching enabled";
++      InputDeviceOpenerEvdev::SetLibseatSeat(libseat_seat_);
++    }
++  }
++#endif
++}
++
+ DrmDisplayHostManager::~DrmDisplayHostManager() {
++#if defined(USE_LIBSEAT)
++  if (libseat_seat_) {
++    libseat_close_seat(libseat_seat_);
++    libseat_seat_ = nullptr;
++  }
++#endif
+   device_manager_->RemoveObserver(this);
+   proxy_->UnRegisterHandlerForDrmDisplayHostManager();
+   proxy_->RemoveGpuThreadObserver(this);
+@@ -608,6 +659,7 @@
+   if (!relinquish_display_control_callback_.is_null())
+     GpuRelinquishedDisplayControl(false);
+ 
++  InitLibseatSeat();
+   device_manager_->ScanDevices(this);
+   NotifyDisplayDelegate();
+ }
+--- a/ui/events/ozone/evdev/input_device_opener_evdev.h
++++ b/ui/events/ozone/evdev/input_device_opener_evdev.h
+@@ -10,6 +10,10 @@
+ #include "ui/events/ozone/evdev/event_device_info.h"
+ #include "ui/events/ozone/evdev/input_device_opener.h"
+ 
++#if defined(USE_LIBSEAT)
++struct libseat;
++#endif
++
+ namespace ui {
+ 
+ class COMPONENT_EXPORT(EVDEV) InputDeviceOpenerEvdev
+@@ -24,6 +28,15 @@
+ 
+   std::unique_ptr<EventConverterEvdev> OpenInputDevice(
+       const OpenInputDeviceParams& params) override;
++
++  // Sets the libseat seat used by OpenInputDevice when USE_LIBSEAT is
++  // defined; not owned by this object.
++#if defined(USE_LIBSEAT)
++  static void SetLibseatSeat(struct libseat* seat) { libseat_seat_ = seat; }
++
++ private:
++  static struct libseat* libseat_seat_;
++#endif
+ };
+ }  // namespace ui
+ 
+--- a/ui/events/ozone/evdev/input_device_opener_evdev.cc
++++ b/ui/events/ozone/evdev/input_device_opener_evdev.cc
+@@ -37,6 +37,10 @@
+ 
+ namespace ui {
+ 
++#if defined(USE_LIBSEAT)
++struct libseat* InputDeviceOpenerEvdev::libseat_seat_ = nullptr;
++#endif
++
+ namespace {
+ 
+ std::unique_ptr<EventConverterEvdev> CreateConverter(
+@@ -111,6 +115,26 @@
+   const base::FilePath& path = params.path;
+   TRACE_EVENT1("evdev", "OpenInputDevice", "path", path.value());
+ 
++#if defined(USE_LIBSEAT)
++  if (libseat_seat_) {
++    int raw_fd = -1;
++    int dev_id =
++        libseat_open_device(libseat_seat_, path.value().c_str(), &raw_fd);
++    if (dev_id >= 0 && raw_fd >= 0) {
++      base::ScopedFD scoped_fd(raw_fd);
++      unsigned int clk = CLOCK_MONOTONIC;
++      if (ioctl(raw_fd, EVIOCSCLOCKID, &clk))
++        PLOG(ERROR) << "failed to set CLOCK_MONOTONIC";
++      EventDeviceInfo devinfo;
++      if (!devinfo.Initialize(raw_fd, path)) {
++        LOG(ERROR) << "Failed to get device information for " << path.value();
++        return nullptr;
++      }
++      return CreateConverter(params, std::move(scoped_fd), devinfo);
++    }
++  }
++#endif
++
+   base::ScopedFD fd(open(path.value().c_str(), O_RDWR | O_NONBLOCK));
+   if (fd.get() < 0) {
+     PLOG(ERROR) << "Cannot open " << path.value();

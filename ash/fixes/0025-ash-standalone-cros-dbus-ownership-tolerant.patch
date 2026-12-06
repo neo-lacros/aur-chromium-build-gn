@@ -1,0 +1,14 @@
+--- a/chromeos/ash/components/dbus/services/cros_dbus_service.cc
++++ b/chromeos/ash/components/dbus/services/cros_dbus_service.cc
+@@ -80,7 +80,10 @@
+   // Called when an ownership request is completed.
+   void OnOwnership(const std::string& service_name,
+                    bool success) {
+-    LOG_IF(FATAL, !success) << "Failed to own: " << service_name;
++    // Standalone Ash runs without the ChromeOS service ecosystem, where the
++    // system bus may already own (or refuse) these names. Log instead of
++    // aborting the browser; the affected service simply stays unavailable.
++    LOG_IF(ERROR, !success) << "Failed to own: " << service_name;
+   }
+ 
+   bool service_started_;

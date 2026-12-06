@@ -1,6 +1,6 @@
 --- a/base/BUILD.gn
 +++ b/base/BUILD.gn
-@@ -250,6 +250,73 @@
+@@ -250,6 +250,76 @@
  # base compilation units to be linked in where they wouldn't have otherwise.
  # This does not include test code (test support and anything in the test
  # directory) which should use source_set as is recommended for GN targets).
@@ -20,6 +20,9 @@
 +      "//",
 +      "//base/allocator/partition_allocator/src",
 +      "//buildtools/third_party/libc++",
++      "/opt/crubit/lib",
++      "/opt/crubit/lib/third_party",
++      "/opt/crubit/lib/third_party/crubit",
 +      "/usr/include/chromium-ash-gen",
 +      "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
 +      "/usr/include/chromium-ash-gen/third_party/perfetto",

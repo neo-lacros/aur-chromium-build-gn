@@ -1,0 +1,86 @@
+--- a/components/crash/core/app/crashpad_linux.cc
++++ b/components/crash/core/app/crashpad_linux.cc
+@@ -263,9 +263,14 @@
+     internal::AppendSharedMemoryUserStreamArgs(user_streams, &arguments,
+                                                &preserve_handles);
+ 
+-    CHECK(client.StartHandler(handler_path, *database_path, metrics_path, url,
+-                              annotations, arguments, false, false, attachments,
+-                              preserve_handles));
++    // Standalone Ash: crashpad may legitimately fail to start (no ChromeOS
++    // crash database/handler setup on the host). Do not abort the browser.
++    if (!client.StartHandler(handler_path, *database_path, metrics_path, url,
++                             annotations, arguments, false, false, attachments,
++                             preserve_handles)) {
++      LOG(ERROR) << "Failed to start crashpad handler; crashes will not be "
++                 << "captured by crashpad.";
++    }
+   } else {
+     int fd = base::GlobalDescriptors::GetInstance()->Get(kCrashDumpSignal);
+ 
+--- a/chromeos/ash/components/mojo_service_manager/connection_helper.cc
++++ b/chromeos/ash/components/mojo_service_manager/connection_helper.cc
+@@ -21,7 +21,28 @@
+ 
+ namespace service_manager = ::ash::mojo_service_manager;
+ 
++#if !BUILDFLAG(USE_REAL_CHROMEOS_SERVICES)
++base::ScopedClosureRunner CreateFakeConnectionAndPassCloser();
++#endif
++
+ base::ScopedClosureRunner CreateRealConnectionAndPassCloser() {
++#if !BUILDFLAG(USE_REAL_CHROMEOS_SERVICES)
++  // Standalone Ash: the ChromeOS mojo service manager daemon may be absent
++  // (or the broker switch not passed). Fall back to the in-process fake
++  // service manager instead of aborting the browser. The fake implementation
++  // only exists in builds without USE_REAL_CHROMEOS_SERVICES.
++  if (!base::CommandLine::ForCurrentProcess()->HasSwitch(
++          ::switches::kDisableMojoBroker)) {
++    LOG(ERROR) << "Mojo broker not disabled; falling back to the fake mojo "
++               << "service manager.";
++    return CreateFakeConnectionAndPassCloser();
++  }
++  if (!service_manager::BootstrapServiceManagerConnection()) {
++    LOG(ERROR) << "Cannot connect to ChromeOS mojo service manager after "
++               << "retries; falling back to the fake mojo service manager.";
++    return CreateFakeConnectionAndPassCloser();
++  }
++#else
+   CHECK(base::CommandLine::ForCurrentProcess()->HasSwitch(
+       ::switches::kDisableMojoBroker))
+       << "Mojo broker must be disabled to use the ChromeOS mojo service "
+@@ -30,6 +51,7 @@
+       << "Cannot connect to ChromeOS mojo service manager after retries. "
+          "This result in the ash don't have a mojo broker and will not be "
+          "able to bootstrap any mojo connection to other processes.";
++#endif
+   return base::ScopedClosureRunner{
+       base::BindOnce(&service_manager::ResetServiceManagerConnection)};
+ }
+@@ -45,9 +67,6 @@
+ }
+ 
+ base::ScopedClosureRunner CreateFakeConnectionAndPassCloser() {
+-  CHECK(!base::CommandLine::ForCurrentProcess()->HasSwitch(
+-      ::switches::kDisableMojoBroker))
+-      << "Mojo broker must be enabled in browser tests.";
+   auto fake_service_manager =
+       std::make_unique<service_manager::FakeMojoServiceManager>();
+ 
+--- a/chrome/browser/ash/app_list/app_list_client_impl.cc
++++ b/chrome/browser/ash/app_list/app_list_client_impl.cc
+@@ -431,7 +431,13 @@
+   // TODO(crbug.com/278643115): Take the account_id from the callers.
+   const auto* active_session =
+       session_manager::SessionManager::Get()->GetActiveSession();
+-  CHECK(active_session);
++  // Standalone Ash: a real ChromeOS session may not be registered yet (no
++  // session_manager D-Bus backend). Skip the profile update instead of
++  // aborting the browser.
++  if (!active_session) {
++    LOG(ERROR) << "No active session; skipping app list profile update.";
++    return;
++  }
+   Profile* profile = Profile::FromBrowserContext(
+       ash::BrowserContextHelper::Get()->GetBrowserContextByAccountId(
+           active_session->account_id()));
