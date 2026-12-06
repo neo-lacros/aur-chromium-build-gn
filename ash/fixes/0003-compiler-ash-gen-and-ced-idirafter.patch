@@ -22,3 +22,21 @@
  }
  
  # On platforms like Linux and ChromeOS, compiler instrumentation (e.g. ASan,
+@@ -332,7 +346,16 @@
+ 
+ config("compiler") {
+   asmflags = []
+-  cflags = []
++  cflags = [
++    "-idirafter",
++    "/usr/include/chromium-ash-gen",
++    "-idirafter",
++    "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++    "-idirafter",
++    "/usr/include/chromium-ash-gen/third_party/perfetto",
++    "-idirafter",
++    "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++  ]
+   cflags_c = []
+   cflags_cc = []
+   cflags_objc = []

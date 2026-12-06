@@ -67,7 +67,7 @@
    }
  }
  
-@@ -691,6 +738,62 @@ foreach(_target_type,
+@@ -691,6 +738,68 @@ foreach(_target_type,
      # Alias "target_name" because it is clobbered by forward_variables_from().
      _target_name = target_name
  
@@ -91,6 +91,12 @@
 +          string_replace(_ash_prebuilt_match[0], "${_ash_lbl}=", "")
 +      _ash_so_path = "/usr/lib/chromium-ash-de/${_ash_so_name}"
 +      config("${_target_name}_ash_prebuilt_cfg") {
++        include_dirs = [
++          "/usr/include/chromium-ash-gen",
++          "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++          "/usr/include/chromium-ash-gen/third_party/perfetto",
++          "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++        ]
 +        libs = [ _ash_so_path ]
 +        ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
 +      }
@@ -130,7 +136,7 @@
      target(_target_type, _target_name) {
        forward_variables_from(invoker,
                               "*",
-@@ -819,6 +922,7 @@ foreach(_target_type,
+@@ -819,6 +928,7 @@ foreach(_target_type,
          }
        }
      }
@@ -138,7 +144,7 @@
    }
  }
  
-@@ -838,6 +942,48 @@ foreach(_target_type,
+@@ -838,6 +948,54 @@ foreach(_target_type,
  # case by setting static_component_type to either "source_set" or
  # "static_library". If unset, the default will be used.
  template("component") {
@@ -161,6 +167,12 @@
 +    # all_dependent_configs).
 +    not_needed(invoker, "*")
 +    config("${target_name}_ash_prebuilt_cfg") {
++      include_dirs = [
++        "/usr/include/chromium-ash-gen",
++        "/usr/include/chromium-ash-gen/base/allocator/partition_allocator/src",
++        "/usr/include/chromium-ash-gen/third_party/perfetto",
++        "/usr/include/chromium-ash-gen/third_party/perfetto/build_config",
++      ]
 +      libs = [
 +        "/usr/lib/chromium-ash-de/" +
 +            string_replace(_ash_prebuilt_match[0], "${_ash_lbl}=", ""),
@@ -187,7 +199,7 @@
    if (is_component_build) {
      _component_mode = "shared_library"
  
-@@ -869,6 +1015,7 @@ template("component") {
+@@ -869,6 +1027,7 @@ template("component") {
      forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
      forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
    }
