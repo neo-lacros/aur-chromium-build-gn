@@ -1,6 +1,6 @@
 --- a/build/config/BUILDCONFIG.gn
 +++ b/build/config/BUILDCONFIG.gn
-@@ -578,12 +578,58 @@ TESTONLY_AND_VISIBILITY = [
+@@ -578,12 +578,68 @@
  #   strict_deps: If false, the strict deps check will be disabled even when the
  #       feature is enabled in args.gn.
  #       This is true by default.
@@ -43,6 +43,10 @@
 +    }
 +    if (_ash_ss_stub) {
 +      not_needed(invoker, "*")
++      _ash_ss_cg = []
++      foreach(_cg_e, filter_include(ash_prebuilt_codegen_deps, [ "${_ash_ss_lbl}=*" ])) {
++        _ash_ss_cg += [ string_replace(_cg_e, "${_ash_ss_lbl}=", "") ]
++      }
 +      group(target_name) {
 +        forward_variables_from(invoker,
 +                               [
@@ -54,20 +58,26 @@
 +                                 "all_dependent_configs",
 +                                 "assert_no_deps",
 +                               ])
++        if (_ash_ss_cg != []) {
++          if (!defined(public_deps)) {
++            public_deps = []
++          }
++          public_deps += _ash_ss_cg
++        }
 +      }
 +    } else {
      target(_target_type, target_name) {
        forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
        forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
-@@ -666,6 +712,7 @@ foreach(_target_type,
+@@ -665,6 +721,7 @@
+       if (_uses_cflags && clang_raw_ptr_plugin_config_file != "") {
          inputs += [ clang_raw_ptr_plugin_config_file ]
        }
-     }
 +    }
+     }
    }
  }
- 
-@@ -691,6 +738,68 @@ foreach(_target_type,
+@@ -691,6 +748,78 @@
      # Alias "target_name" because it is clobbered by forward_variables_from().
      _target_name = target_name
  
@@ -110,6 +120,10 @@
 +          outputs = [ "$root_out_dir/${_ash_so_name}" ]
 +        }
 +      }
++      _ash_lbl_cg = []
++      foreach(_cg_e, filter_include(ash_prebuilt_codegen_deps, [ "${_ash_lbl}=*" ])) {
++        _ash_lbl_cg += [ string_replace(_cg_e, "${_ash_lbl}=", "") ]
++      }
 +      group(_target_name) {
 +        forward_variables_from(invoker,
 +                               [
@@ -120,6 +134,12 @@
 +                                 "public_configs",
 +                                 "assert_no_deps",
 +                               ])
++        if (_ash_lbl_cg != []) {
++          if (!defined(public_deps)) {
++            public_deps = []
++          }
++          public_deps += _ash_lbl_cg
++        }
 +        if (_ash_needs_out_copy) {
 +          if (!defined(public_deps)) {
 +            public_deps = []
@@ -136,7 +156,7 @@
      target(_target_type, _target_name) {
        forward_variables_from(invoker,
                               "*",
-@@ -819,6 +928,7 @@ foreach(_target_type,
+@@ -819,6 +948,7 @@
          }
        }
      }
@@ -144,7 +164,7 @@
    }
  }
  
-@@ -838,6 +948,54 @@ foreach(_target_type,
+@@ -838,6 +968,64 @@
  # case by setting static_component_type to either "source_set" or
  # "static_library". If unset, the default will be used.
  template("component") {
@@ -179,6 +199,10 @@
 +      ]
 +      ldflags = [ "-Wl,-rpath,/usr/lib/chromium-ash-de" ]
 +    }
++    _ash_comp_cg = []
++    foreach(_cg_e, filter_include(ash_prebuilt_codegen_deps, [ "${_ash_lbl}=*" ])) {
++      _ash_comp_cg += [ string_replace(_cg_e, "${_ash_lbl}=", "") ]
++    }
 +    group(target_name) {
 +      forward_variables_from(invoker,
 +                             [
@@ -189,6 +213,12 @@
 +                               "public_configs",
 +                               "assert_no_deps",
 +                             ])
++      if (_ash_comp_cg != []) {
++        if (!defined(public_deps)) {
++          public_deps = []
++        }
++        public_deps += _ash_comp_cg
++      }
 +      _ash_adc = [ ":${target_name}_ash_prebuilt_cfg" ]
 +      if (defined(invoker.all_dependent_configs)) {
 +        _ash_adc += invoker.all_dependent_configs
@@ -199,7 +229,7 @@
    if (is_component_build) {
      _component_mode = "shared_library"
  
-@@ -869,6 +1027,7 @@ template("component") {
+@@ -869,6 +1057,7 @@
      forward_variables_from(invoker, TESTONLY_AND_VISIBILITY)
      forward_variables_from(invoker, "*", TESTONLY_AND_VISIBILITY)
    }

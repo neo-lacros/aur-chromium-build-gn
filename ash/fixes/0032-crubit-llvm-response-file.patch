@@ -1,0 +1,12 @@
+--- a/build/rust/rust_api_from_cpp.gni
++++ b/build/rust/rust_api_from_cpp.gni
+@@ -476,9 +476,6 @@
+     # Crubit past the switch from Abseil's `--flagfile` to LLVM's `@<file>`
+     # response files (ToT Crubit is built only when `rust_force_head_revision`
+     # is true; pinned Crubit still requires `--flagfile`).
+-    if (!rust_force_head_revision) {
+-      args += [ "--use-legacy-abseil-flagfile" ]
+-    }
+ 
+     args += [
+       # This `--` is consumed by `argparse` in the wrapper script.  The second
