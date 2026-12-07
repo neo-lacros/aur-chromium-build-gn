@@ -99,6 +99,10 @@ for comp in "${components[@]}"; do
   out_args+=("ash_prebuilt_${comp}=true")
 done
 
+if [[ ! -f "${src}/build/util/LASTCHANGE_commit_position.h" && -f "${_prefix}/build/util/LASTCHANGE_commit_position.h" ]]; then
+  install -Dm644 "${_prefix}/build/util/LASTCHANGE_commit_position.h" "${src}/build/util/LASTCHANGE_commit_position.h"
+fi
+
 if [[ ${#excludes[@]} -gt 0 ]]; then
   excl_list=""
   for ex in "${excludes[@]}"; do

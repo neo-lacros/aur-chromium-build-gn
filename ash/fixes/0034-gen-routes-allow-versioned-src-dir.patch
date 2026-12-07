@@ -1,0 +1,13 @@
+--- a/ash/webui/settings/public/constants/gen_routes.py
++++ b/ash/webui/settings/public/constants/gen_routes.py
+@@ -22,7 +22,9 @@
+ # CoG workspaces have a .citc directory in the parent of the repository root,
+ # and the repository root itself is named 'chromium' instead of 'src'.
+ is_cog = (CHROMIUM_SRC_PATH.parent / '.citc').is_dir()
+-if CHROMIUM_SRC_PATH.name != 'src' and not (
++if CHROMIUM_SRC_PATH.name != 'src' and not (
++  CHROMIUM_SRC_PATH / 'mojo/public/tools/mojom'
++).is_dir() and not (
+   is_cog and CHROMIUM_SRC_PATH.name == 'chromium'
+ ):
+   raise AssertionError(
