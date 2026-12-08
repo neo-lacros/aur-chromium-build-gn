@@ -1,0 +1,27 @@
+--- a/components/exo/wayland/BUILD.gn
++++ b/components/exo/wayland/BUILD.gn
+@@ -122,6 +122,7 @@
+     "zcr_touchpad_haptics.cc",
+     "zcr_touchpad_haptics.h",
+     "zcr_ui_controls.h",
++    "zcr_ui_controls_stub.cc",
+     "zcr_vsync_feedback.cc",
+     "zcr_vsync_feedback.h",
+     "zwp_idle_inhibit_manager.cc",
+@@ -228,6 +229,7 @@
+   ]
+ 
+   if (use_xkbcommon) {
++    configs += [ "//ui/events/ozone/layout:xkbcommon" ]
+     deps += [ "//ui/events/keycodes:xkb" ]
+   }
+ }
+@@ -256,7 +258,7 @@
+ static_library("ui_controls_protocol_stub") {
+   testonly = false
+   defines = [ "UI_CONTROLS_PROTOCOL_IMPLEMENTATION" ]
+-  sources = [ "zcr_ui_controls_stub.cc" ]
++  sources = []
+   deps = [ ":wayland" ]
+ }
+ 
