@@ -1,0 +1,12 @@
+--- a/third_party/material_web_components/rewrite_imports.py
++++ b/third_party/material_web_components/rewrite_imports.py
+@@ -130,7 +130,8 @@
+             out_file.write(''.join(output))
+         manifest['files'].append(f)
+ 
+-        node.RunNode([str(_SOURCE_MAP_CREATOR), args.base_dir, f, args.out_dir, json.dumps(changed_lines_list)])
++        if (_HERE_DIR.parent / 'js_code_coverage' / 'node_modules' / 'source-map' / 'source-map.js').is_file():
++            node.RunNode([str(_SOURCE_MAP_CREATOR), args.base_dir, f, args.out_dir, json.dumps(changed_lines_list)])
+ 
+     with open(args.manifest_out, 'w') as manifest_file:
+         json.dump(manifest, manifest_file)
