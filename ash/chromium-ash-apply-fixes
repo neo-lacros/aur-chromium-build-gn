@@ -23,3 +23,9 @@ for p in "$_fixes"/*.patch; do
     ( cd "$src" && patch -Np1 --fuzz=0 < "$p" 1>&2 )
   fi
 done
+
+if [[ ! -f "${src}/third_party/emoji-metadata/src/emoji_15_0_ordering.json" && -f "${src}/chromeos/ash/components/emoji/emoji_test_ordering.json" ]]; then
+  mkdir -p "${src}/third_party/emoji-metadata/src"
+  cp "${src}/chromeos/ash/components/emoji/emoji_test_ordering.json" "${src}/third_party/emoji-metadata/src/emoji_15_0_ordering.json"
+  cp "${src}/chromeos/ash/components/emoji/emoticon_test_ordering.json" "${src}/third_party/emoji-metadata/src/emoticon_ordering.json"
+fi
