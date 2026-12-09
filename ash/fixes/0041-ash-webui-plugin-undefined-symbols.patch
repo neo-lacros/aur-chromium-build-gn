@@ -1,0 +1,14 @@
+--- a/build/config/BUILD.gn	2026-12-09 19:20:18.913895602 +0000
++++ b/build/config/BUILD.gn	2026-12-09 19:20:19.014896043 +0000
+@@ -317,7 +317,10 @@
+   if ((!using_sanitizer || is_android) &&
+       (is_linux || is_chromeos || is_android || is_fuchsia)) {
+     ldflags = [
+-      "-Wl,-z,defs",
++      # Decoupled Ash builds split Chromium into per-package DSOs that are
++      # dlopen()ed by the chrome binary; host-side symbols are resolved at
++      # runtime, so do not force DSO links to resolve every reference.
++      "-Wl,-z,undefs",
+       "-Wl,--as-needed",
+     ]
+   }
