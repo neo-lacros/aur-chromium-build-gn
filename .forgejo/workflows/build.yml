@@ -1,0 +1,107 @@
+name: Build and Release
+on:
+  push:
+    branches: ["*"]
+  workflow_dispatch:
+
+jobs:
+  build-and-push:
+    runs-on: node
+    permissions:
+      contents: read
+      packages: write
+      actions: write
+    container:
+      image: ghcr.io/shadichy/cachyos-android-ci:latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Add neo-lacros Arch repo to pacman.conf
+        run: |
+          # cdn77.cachyos.org returns 404 for some packages its db still lists;
+          # put a mirror that has them at the front of the CachyOS lists.
+          # cdn77.cachyos.org 404s on packages its db still lists; swap in a
+          # mirror that has them (keeps each file's $arch_vN variable).
+          for f in /etc/pacman.d/cachyos*-mirrorlist; do
+            [ -f "$f" ] && sed -i 's|cdn77\.cachyos\.org|mirror.cachyos.org|g' "$f"
+          done
+          ARCH="$(uname -m)"
+          URL="${{ forgejo.server_url }}/api/packages/neo-lacros/arch/neo-lacros/$ARCH"
+          if ! grep -q '\[neo-lacros\]' /etc/pacman.conf; then
+            printf '\n[neo-lacros]\nSigLevel = Never\nServer = %s\n' "$URL" >> /etc/pacman.conf
+          fi
+          # The registry may still be empty while the first package is being
+          # bootstrapped; in that case drop the section again and sync without it.
+          if ! pacman -Syu --noconfirm --overwrite '/usr/lib/libcrypto.so.4,/usr/lib/libssl.so.4'; then
+            echo "neo-lacros sync failed; retrying without the registry repo"
+            sed -i '/\[neo-lacros\]/,+2d' /etc/pacman.conf
+            pacman -Syu --noconfirm --overwrite '/usr/lib/libcrypto.so.4,/usr/lib/libssl.so.4'
+          fi
+
+      - name: Build Arch Package
+        run: |
+          useradd -m -G wheel builder || true
+          echo "builder ALL=(ALL) NOPASSWD: ALL" > /etc/sudoers.d/builder
+          chown -R builder:builder .
+          # Packages may ship D-Bus interface XMLs the build expects under
+          # /usr/share/dbus-1/interfaces (not writable by the build user).
+          for x in *.xml; do
+            [ -f "$x" ] || continue
+            mkdir -p /usr/share/dbus-1/interfaces
+            install -Dm644 "$x" "/usr/share/dbus-1/interfaces/$x"
+            echo "installed interface $x"
+          done
+          # Install dependencies first (no extract/prepare/build) so later steps
+          # can patch tools that makepkg just pulled in without pre-running prepare().
+          for attempt in 1 2 3; do
+            if sudo -u builder makepkg --syncdeps --nobuild --noextract --noconfirm --nocheck; then break; fi
+            echo "dep install attempt $attempt failed; re-syncing package databases"
+            pacman -Syy --noconfirm || true
+            sleep 15
+          done
+
+          # Re-create the protoc-gen-go shim now that the real plugin exists.
+          if [ -x /usr/bin/protoc-gen-go ]; then
+            mkdir -p /usr/local/bin
+            {
+              echo '#!/bin/bash'
+              echo 'param="$1"; shift'
+              echo 'if [ -n "$param" ]; then'
+              echo '  param=$(printf "%s" "$param" | sed -E "s/(^|,)plugins=grpc(,|$)/\\1/g; s/,,+/,/g; s/,$//")'
+              echo 'fi'
+              echo 'if [ -n "$param" ]; then exec /usr/bin/protoc-gen-go "$param" "$@"; fi'
+              echo 'exec /usr/bin/protoc-gen-go "$@"'
+            } > /usr/local/bin/protoc-gen-go
+            chmod +x /usr/local/bin/protoc-gen-go
+            echo "protoc-gen-go shim installed after deps"
+          fi
+
+          # Mirrors occasionally 404 on a package the synced db still lists;
+          # re-sync and retry instead of failing the whole job.
+          ok=0
+          for attempt in 1 2 3; do
+            if sudo -u builder makepkg -s -C -f --noconfirm; then ok=1; break; fi
+            echo "build attempt $attempt failed; re-syncing package databases"
+            pacman -Syy --noconfirm || true
+            sleep 15
+          done
+          [ "$ok" = 1 ]
+
+      - name: Upload to Package Registry
+        run: |
+          for pkg in *.pkg.tar.zst; do
+            [ -f "$pkg" ] || continue
+            echo "Uploading $pkg to the neo-lacros Arch package registry..."
+            HTTP_CODE=$(curl -sS -o /dev/null -w "%{http_code}" -X PUT \
+              -H "Authorization: token ${{ secrets.RELEASE_TOKEN }}" \
+              -H "Content-Type: application/octet-stream" \
+              --data-binary "@$pkg" \
+              "${{ forgejo.server_url }}/api/packages/neo-lacros/arch/neo-lacros")
+            if [ "$HTTP_CODE" = "201" ] || [ "$HTTP_CODE" = "409" ]; then
+              echo "Package $pkg accepted (HTTP $HTTP_CODE: created or already exists)"
+            else
+              echo "Failed to upload $pkg (HTTP status $HTTP_CODE)"
+              exit 1
+            fi
+          done
