@@ -1,5 +1,5 @@
---- a/build/config/BUILD.gn	2026-12-09 19:20:18.913895602 +0000
-+++ b/build/config/BUILD.gn	2026-12-09 19:20:19.014896043 +0000
+--- a/build/config/compiler/BUILD.gn	2026-12-09 19:29:46.542016941 +0000
++++ b/build/config/compiler/BUILD.gn	2026-12-09 19:29:46.666017649 +0000
 @@ -317,7 +317,10 @@
    if ((!using_sanitizer || is_android) &&
        (is_linux || is_chromeos || is_android || is_fuchsia)) {
