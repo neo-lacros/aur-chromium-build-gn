@@ -6,8 +6,13 @@
 # identical semantics for staged copies and upstream invocation) makes the
 # overlay stage it as a real file, pinning module resolution to the staged
 # tree.
---- a/tools/typescript/ts_library.py
-+++ b/tools/typescript/ts_library.py
+#
+# Secondly, TypeScript resolves node_modules imports to their real locations,
+# while |paths| mapping targets were written in staged spelling, giving one
+# file two module identities (duplicate LitElement/ChildPart declarations).
+# Canonicalize mapping targets to their real location, preserving globs.
+--- a/tools/typescript/ts_library.py	2026-12-09 07:35:50.044954650 +0000
++++ b/tools/typescript/ts_library.py	2026-12-09 08:49:25.769937284 +0000
 @@ -13,7 +13,10 @@
  
  _CWD = os.getcwd()
@@ -20,3 +25,51 @@
  
  sys.path.append(os.path.join(_SRC_DIR, 'third_party', 'typescript'))
  import typescript
+@@ -48,6 +51,25 @@
+   )
+ 
+ 
++# Path mappings name source files through the staged overlay, whose
++# directories mix materialized real copies with symlinks into the real
++# checkout. TypeScript resolves modules in node_modules to their real
++# locations, so a mapping left in staged spelling yields two module
++# identities for one file (e.g. duplicate LitElement declarations).
++# Canonicalize mapping targets to their real location, keeping glob suffixes,
++# and always return a relative spelling (tsconfig requires './' or '../').
++def _canonical_mapping(gen_dir, mapping):
++  glob_index = mapping.find('*')
++  prefix = mapping if glob_index < 0 else mapping[:glob_index]
++  remainder = '' if glob_index < 0 else mapping[glob_index:]
++  trailing = '/' if prefix.endswith('/') else ''
++  absolute = os.path.normpath(os.path.join(gen_dir, prefix.rstrip('/') or '.'))
++  rel = os.path.relpath(os.path.realpath(absolute), gen_dir) + trailing + remainder
++  if not rel.startswith('.'):
++    rel = os.path.join('.', rel)
++  return rel
++
++
+ def main(argv):
+   parser = argparse.ArgumentParser()
+   parser.add_argument('--deps', nargs='*')
+@@ -249,7 +271,9 @@
+     with open(path_mappings_path, 'r', encoding='utf-8') as f:
+       file_mappings = json.loads(f.read())
+       for url in file_mappings:
+-        path_mappings[url] = file_mappings[url]
++        path_mappings[url] = [
++          _canonical_mapping(args.gen_dir, m) for m in file_mappings[url]
++        ]
+ 
+   # Add target-specified mappings.
+   if args.path_mappings is not None:
+@@ -263,7 +287,9 @@
+         f'non-Ash target {target_path}'
+       )
+       path_mappings[mapping[0]].append(
+-        os.path.join('./', mapping[1]).replace('\\', '/')
++        os.path.join('./', _canonical_mapping(args.gen_dir, mapping[1])).replace(
++          '\\', '/'
++        )
+       )
+ 
+   tsconfig['compilerOptions']['paths'] = path_mappings

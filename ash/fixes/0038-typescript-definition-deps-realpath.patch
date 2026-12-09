@@ -1,49 +1,80 @@
 # tsc resolves module, lib and node_modules imports through the staged
 # overlay's symlinked source dirs and emits realpath'd paths for them, while
 # the exception prefixes and GN-declared inputs in validateDefinitionDeps are
-# spelled through the staged tree. Resolve each listed file with realpath and
-# accept both spellings of every exception prefix so staged and real paths
-# agree; the gen-relative comparison against |definitions| keeps the raw path
-# since those args are build-tree-relative.
---- a/tools/typescript/validate_tsconfig.py	2026-12-09 06:39:09.559745958 +0000
-+++ b/tools/typescript/validate_tsconfig.py	2026-12-09 06:39:09.581049727 +0000
-@@ -292,9 +292,15 @@
+# spelled through the staged tree. Resolve each listed file with realpath,
+# accept every spelling of each exception prefix (staged, realpath'd, and the
+# real checkout root, from CROS_REAL_SRC or a symlinked top-level entry), and
+# compare |definitions| under both spellings too, so staged and real paths
+# agree.
+--- a/tools/typescript/validate_tsconfig.py	2026-12-09 09:57:04.854595433 +0000
++++ b/tools/typescript/validate_tsconfig.py	2026-12-09 09:57:04.904422349 +0000
+@@ -291,10 +291,32 @@
+     os.path.join(gen_dir, root_gen_dir)
    ).replace('\\', '/')
  
++  def getRealSrcDir():
++    # The staged overlay mixes materialized real directories with symlinks
++    # into the real checkout. CROS_REAL_SRC names the real checkout when the
++    # packaging exports it; otherwise derive it from a symlinked top-level
++    # entry (a top-level symlink points at <real_src>/<name>).
++    real = os.environ.get('CROS_REAL_SRC')
++    if real:
++      return os.path.realpath(real)
++    try:
++      for name in os.listdir(_SRC_DIR):
++        p = os.path.join(_SRC_DIR, name)
++        if os.path.islink(p):
++          return os.path.dirname(os.path.realpath(p))
++    except OSError:
++      pass
++    return _SRC_DIR
++
    def getPathFromCwd(exception):
 -    return os.path.relpath(os.path.join(_SRC_DIR, exception), _CWD).replace(
 -      '\\', '/'
 -    )
-+    # Return both spellings of the exception prefix: the staged overlay path
-+    # and its resolved real location. Staged trees mix materialized real
-+    # directories with symlinked ones, so an imported file may be reported
-+    # under either spelling.
-+    p = os.path.join(_SRC_DIR, exception)
++    # Return every spelling of the exception prefix: as staged, and resolved
++    # to the real checkout root. Imported files may be reported under either.
++    staged = os.path.join(_SRC_DIR, exception)
++    real = os.path.join(getRealSrcDir(), exception)
 +    return [
-+      os.path.relpath(p, _CWD).replace('\\', '/'),
-+      os.path.relpath(os.path.realpath(p), _CWD).replace('\\', '/'),
++      os.path.relpath(p, _CWD).replace('\\', '/')
++      for p in dict.fromkeys((staged, os.path.realpath(staged), real))
 +    ]
  
    # TODO(https://crbug.com/326005022): Determine if the following are actually
    # safe for computation of gn input values.
-@@ -306,13 +312,18 @@
+@@ -306,18 +328,31 @@
      'third_party/typescript/',
      'tools/typescript/tests/',
    ]
 -  exceptions = [getPathFromCwd(e) for e in exceptions_list]
 +  exceptions = [p for e in exceptions_list for p in getPathFromCwd(e)]
    definitions_normalized = [d.replace('\\', '/') for d in definitions]
++  # Path mappings may point at the real checkout while GN spells the same
++  # file through the staged tree; compare under both spellings.
++  definitions_real = [
++    os.path.relpath(os.path.realpath(os.path.join(gen_dir, d)), gen_dir).replace(
++      '\\', '/'
++    ) for d in definitions
++  ]
  
    missing_inputs = []
    for f in definitions_files:
      # File path relative to the current working directory.
 -    f_from_cwd = os.path.relpath(f, _CWD).replace('\\', '/')
 +    # Resolve symlinks for the cwd-relative comparisons so tsc's resolved
-+    # module paths match the realpath'd exception prefixes. The gen-relative
-+    # comparison against |definitions| keeps the raw path, since the
-+    # definition args are spelled relative to the build tree, not the
-+    # symlink targets.
++    # module paths match the realpath'd exception prefixes.
 +    f_from_cwd = os.path.relpath(os.path.realpath(f), _CWD).replace('\\', '/')
      is_gen_file = f_from_cwd.startswith(gen_dir_from_build)
      f_from_gen = os.path.relpath(f, gen_dir).replace('\\', '/')
++    f_from_gen_real = os.path.relpath(os.path.realpath(f), gen_dir).replace(
++      '\\', '/'
++    )
      if (
+       not is_gen_file
+       and f_from_gen not in definitions_normalized
++      and f_from_gen_real not in definitions_real
+       and not any(f_from_cwd.startswith(exception) for exception in exceptions)
+     ):
+       missing_inputs.append(
