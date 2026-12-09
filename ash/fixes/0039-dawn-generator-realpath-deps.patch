@@ -1,0 +1,71 @@
+# Two problems in the standalone overlay's dawn generator actions:
+# 1) Paths reach the expected-vs-actual dep comparison in mixed spellings
+#    (materialized real files keep staged paths; module/jinja imports resolve
+#    through symlinked source dirs to real checkout paths). Normalize both
+#    sides to logical paths relative to the source root before comparing.
+# 2) The action entry scripts are symlinks, so sys.path[0] resolves into the
+#    pristine real checkout and this patched generator_lib.py never loads.
+#    Listing them as patch targets makes the overlay stage them as real
+#    files; the hunks only add explanatory comments.
+--- a/third_party/dawn/generator/generator_lib.py
++++ b/third_party/dawn/generator/generator_lib.py
+@@ -373,6 +373,30 @@
+ 
+         absolute_actual = set([os.path.abspath(dep) for dep in dependencies])
+ 
++        # Paths reach the two sides in different spellings: the standalone
++        # staged overlay materializes patch targets as real files (paths stay
++        # staged) while Python module and jinja imports resolve through
++        # symlinked source dirs (paths become real checkout paths). Normalize
++        # every path to its logical location relative to the source root before
++        # comparing, so both spellings of the same file agree.
++        def _logical(paths):
++          src_root = os.path.abspath(os.path.join(
++            os.path.dirname(__file__), os.pardir, os.pardir, os.pardir))
++          roots = [src_root, os.path.dirname(
++            os.path.realpath(os.path.join(src_root, 'third_party')))]
++          out = set()
++          for path in paths:
++            p = os.path.abspath(path)
++            for root in roots:
++              if p == root or p.startswith(root + os.sep):
++                p = os.path.relpath(p, root)
++                break
++            out.add(p.replace('\\', '/'))
++          return out
++
++        absolute_expected_literals = _logical(absolute_expected_literals)
++        absolute_actual = _logical(absolute_actual)
++
+         # Added (Missing from GN): Actual dependencies that are NOT in expected literals
+         # AND do NOT match any of the expected glob patterns.
+         added = set()
+
+--- a/third_party/dawn/generator/dawn_json_generator.py
++++ b/third_party/dawn/generator/dawn_json_generator.py
+@@ -26,6 +26,10 @@
+ # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
++# Patch-target marker: listing this file in a fixes/*.patch header makes
++# the standalone overlay stage it as a real file instead of a symlink,
++# pinning sys.path[0] (and thus generator_lib resolution) to the staged
++# tree where the dep-comparison fixes are applied.
+ import json, os, sys
+ from collections import defaultdict
+ from copy import deepcopy
+
+--- a/third_party/dawn/generator/dawn_version_generator.py
++++ b/third_party/dawn/generator/dawn_version_generator.py
+@@ -26,6 +26,10 @@
+ # OR TORT (INCLUDING NEGLIGENCE OR OTHERWISE) ARISING IN ANY WAY OUT OF THE USE
+ # OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
+ 
++# Patch-target marker: listing this file in a fixes/*.patch header makes
++# the standalone overlay stage it as a real file instead of a symlink,
++# pinning sys.path[0] (and thus generator_lib resolution) to the staged
++# tree where the dep-comparison fixes are applied.
+ import argparse, json, os, subprocess, sys, shutil
+ 
+ from dawn_json_parsing import parse_addin, parse_json
+

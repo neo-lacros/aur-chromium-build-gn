@@ -1,0 +1,22 @@
+# The standalone overlay stages tools/typescript as per-entry symlinks into
+# the real checkout. The ts_library action script must run from a real staged
+# copy: if it stays a symlink, CPython resolves sys.path[0] through the link
+# into the pristine real checkout and the staged (fixed) validate_tsconfig
+# module never loads. Patching ts_library.py (an inert abspath of _SRC_DIR,
+# identical semantics for staged copies and upstream invocation) makes the
+# overlay stage it as a real file, pinning module resolution to the staged
+# tree.
+--- a/tools/typescript/ts_library.py
++++ b/tools/typescript/ts_library.py
+@@ -13,7 +13,10 @@
+ 
+ _CWD = os.getcwd()
+ _HERE_DIR = os.path.dirname(__file__)
+-_SRC_DIR = os.path.normpath(os.path.join(_HERE_DIR, '..', '..'))
++# abspath (not realpath): keep the un-resolved script location so staged
++# overlay copies resolve _SRC_DIR to the staged tree, not the real
++# checkout the symlinks point at.
++_SRC_DIR = os.path.abspath(os.path.join(_HERE_DIR, '..', '..'))
+ 
+ sys.path.append(os.path.join(_SRC_DIR, 'third_party', 'typescript'))
+ import typescript

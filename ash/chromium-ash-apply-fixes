@@ -1,31 +1,50 @@
 #!/usr/bin/env bash
 # chromium-ash-apply-fixes — apply the pinned compile fixes the decoupled build
-# needs on top of the pristine Chromium checkout. Idempotent.
+# needs on top of the staged Chromium overlay. Idempotent.
+#
+# The overlay (_prepare_local_overlay) stages every source dir as a symlink
+# into the real checkout, then replaces every file named in a fixes/*.patch
+# header with a real copy — precisely so this script can patch the staged
+# tree without touching the shared pristine checkout. Patching must therefore
+# happen from $src, NOT from the real checkout root.
+#
+# Idempotence uses an applied-marker file rather than reverse-dry-run
+# probing: once a later fix touches the same files, an earlier fix's context
+# no longer reverse-matches, and a skipped apply would still litter .rej
+# files. The marker lives in the staged tree, which is rebuilt fresh on every
+# build, so each build re-applies the full set deterministically.
 set -euo pipefail
 _prefix="${CHROMIUM_BUILD_GN_DIR:-/usr/share/chromium-build-gn}"
 _fixes="${_prefix}/ash/fixes"
 src=""
-while [[ $# -gt 0 ]]; do
-  case "$1" in --src) src="${2:?}"; shift 2;; *) echo "unknown: $1" >&2; exit 1;; esac
-done
+while [[ $# -gt 0 ]]; do case "$1" in --src) src="${2:?}"; shift 2;; *) echo "unknown: $1" >&2; exit 1;; esac; done
 [[ -n "$src" && -d "$src" ]] || { echo "need --src <chromium/src>" >&2; exit 1; }
+
+_marker="${src}/.ash-fixes-applied"
+touch "$_marker"
+
 shopt -s nullglob
 for p in "$_fixes"/*.patch; do
   name="$(basename "$p")"
-  if ( cd "$src" && patch -p1 --dry-run -R --fuzz=0 < "$p" >/dev/null 2>&1 ); then
+  if grep -Fxq "$name" "$_marker"; then
     echo "fix already applied: ${name}" >&2
+    continue
+  fi
+  if ( cd "$src" && patch -Np1 --fuzz=2 < "$p" 1>&2 ); then
+    printf '%s\n' "$name" >> "$_marker"
   elif [[ "$name" == *compiler-ash-gen* ]] \
        && grep -q '/usr/include/chromium-ash-gen' "${src}/build/config/compiler/BUILD.gn" \
-       && grep -q 'third_party/ced/src' "${src}/build/config/compiler/BUILD.gn" \
-       && ! ( cd "$src" && patch -p1 --dry-run --fuzz=0 < "$p" >/dev/null 2>&1 ); then
-    echo "note: compiler ash-gen/ced fix already present in build/config/compiler/BUILD.gn; leaving untouched" >&2
+       && grep -q 'third_party/ced/src' "${src}/build/config/compiler/BUILD.gn"; then
+    echo "note: compiler ash-gen/ced fix already present in build/config/compiler/BUILD.gn; marking applied" >&2
+    printf '%s\n' "$name" >> "$_marker"
   else
-    ( cd "$src" && patch -Np1 --fuzz=0 < "$p" 1>&2 )
+    echo "ERROR: fix ${name} does not apply cleanly" >&2
+    exit 1
   fi
 done
 
 if [[ ! -f "${src}/third_party/emoji-metadata/src/emoji_15_0_ordering.json" && -f "${src}/chromeos/ash/components/emoji/emoji_test_ordering.json" ]]; then
   mkdir -p "${src}/third_party/emoji-metadata/src"
   cp "${src}/chromeos/ash/components/emoji/emoji_test_ordering.json" "${src}/third_party/emoji-metadata/src/emoji_15_0_ordering.json"
-  cp "${src}/chromeos/ash/components/emoji/emoticon_test_ordering.json" "${src}/third_party/emoji-metadata/src/emoticon_ordering.json"
+  cp "${src}/chromeos/ash/components/emoji/emoticon_test_ordering.json" "${src}/third_party/emoji-metadata/src/emoticon_test_ordering.json"
 fi

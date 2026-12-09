@@ -1,0 +1,55 @@
+# Generated devtools files (e.g. front_end/core/i18n/locales.js) exist only in
+# the gen tree, but relative imports name them beside their source siblings.
+# When esbuild's resolved path is missing in the source tree, retry the same
+# tree-relative path under genRoot, waiting briefly since parallel generators
+# may still be writing it. The standalone overlay's source tree is symlinked,
+# so the real checkout root (CROS_REAL_SRC, exported by the package build) is
+# tried in addition to the given root.
+--- a/third_party/devtools-frontend/src/scripts/build/esbuild.js
++++ b/third_party/devtools-frontend/src/scripts/build/esbuild.js
+@@ -220,7 +220,44 @@
+     }
+ 
+     // https://esbuild.github.io/plugins/#on-resolve
+-    const devtoolsResolve = esbuildPlugin(outdir, genRoot, root, externalFiles, bundleAll);
++    // Generated files (e.g. front_end/core/i18n/locales.js) live in the gen
++    // tree, not in the source tree, but relative imports name them next to
++    // their source siblings. When a resolved path does not exist in the
++    // source tree, look for the same tree-relative path under genRoot. The
++    // source root is tried as given and as the real checkout root that
++    // symlinked source entries resolve to (CROS_REAL_SRC, set by the
++    // standalone overlay packaging, since esbuild resolves importer paths).
++    // Parallel generators can still be writing the file when a bundle starts,
++    // so wait briefly for it to appear.
++    const sourceRoots = [root];
++    if (process.env.CROS_REAL_SRC) {
++      const realRoot = path.resolve(process.env.CROS_REAL_SRC);
++      if (!sourceRoots.includes(realRoot)) sourceRoots.push(realRoot);
++    }
++    const devtoolsResolveBase =
++        esbuildPlugin(outdir, genRoot, root, externalFiles, bundleAll);
++    const waitForFile = file => {
++      const deadline = Date.now() + 30000;
++      while (!fs.existsSync(file) && Date.now() < deadline) {
++        Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 100);
++      }
++      return fs.existsSync(file);
++    };
++    const devtoolsResolve = args => {
++      const result = devtoolsResolveBase(args);
++      if (result && result.path && !result.external && path.isAbsolute(result.path) &&
++          !fs.existsSync(result.path)) {
++        for (const sourceRoot of sourceRoots) {
++          if (result.path === sourceRoot || result.path.startsWith(sourceRoot + path.sep)) {
++            const genPath = path.join(genRoot, path.relative(sourceRoot, result.path));
++            if (waitForFile(genPath)) {
++              return {...result, path: genPath};
++            }
++          }
++        }
++      }
++      return result;
++    };
+     // Node bundles also contain npm packages, whose relative imports need
+     // esbuild's own resolution (extensions, index files, package.json).
+     // This is intentionally limited to platform=node: browser bundles keep the
