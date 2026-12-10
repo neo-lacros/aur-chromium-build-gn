@@ -1,0 +1,14 @@
+# The lite closure stub does not read externs, so do not add them to the
+# action's sources: externs such as mojo_core.js live in DEPS-managed
+# third_party checkouts that the lite source tarball does not ship, and ninja
+# fails on the missing input before the stub ever runs.
+--- a/third_party/closure_compiler/compile_js.gni
++++ b/third_party/closure_compiler/compile_js.gni
+@@ -94,7 +94,6 @@
+     }
+     if (defined(externs_list)) {
+       args += [ "--externs" ] + rebase_path(externs_list, root_build_dir)
+-      sources += externs_list
+     }
+     if (defined(extra_deps)) {
+       if (!defined(deps)) {
