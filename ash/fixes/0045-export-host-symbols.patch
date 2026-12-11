@@ -1,0 +1,34 @@
+--- a/chrome/browser/ash/system_web_apps/chrome_system_web_app_ui_config.cc
++++ b/chrome/browser/ash/system_web_apps/chrome_system_web_app_ui_config.cc
+@@ -6,6 +6,9 @@
+ #include "chrome/browser/ash/system_web_apps/system_web_app_manager.h"
+ 
+ namespace ash::internal {
++// Exported for the ash webui plugin DSOs, which resolve this at runtime
++// against the chrome executable.
++__attribute__((visibility("default")))
+ bool BaseSystemWebAppUIConfig::IsWebUIEnabled(
+     content::BrowserContext* browser_context) {
+   auto* swa_manager = ash::SystemWebAppManager::Get(
+--- a/ui/events/ash/keyboard_capability.cc
++++ b/ui/events/ash/keyboard_capability.cc
+@@ -1067,6 +1067,7 @@
+   return HasFunctionKey(*keyboard);
+ }
+ 
++__attribute__((visibility("default")))
+ bool KeyboardCapability::HasFunctionKeyOnAnyKeyboard() const {
+   for (const ui::KeyboardDevice& keyboard :
+        ui::DeviceDataManager::GetInstance()->GetKeyboardDevices()) {
+--- a/chrome/BUILD.gn
++++ b/chrome/BUILD.gn
+@@ -165,6 +165,9 @@
+     configs -= [ "//build/config/compiler:thinlto_optimize_default" ]
+     configs += [ "//build/config/compiler:thinlto_optimize_max" ]
+     output_name = _chrome_output_name
++    # Export host-side symbols that the ash webui plugin DSOs resolve at
++    # runtime (they are dlopen()ed, so the linker cannot see the references).
++    ldflags = [ "-Wl,--export-dynamic" ]
+ 
+     # Because the sources list varies so significantly per-platform, generally
+     # each platform lists its own files rather than relying on filtering or

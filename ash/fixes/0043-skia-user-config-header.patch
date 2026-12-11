@@ -1,0 +1,19 @@
+# //skia:skia is replaced by the prebuilt stub, so its public skia_config no
+# longer reaches dependents: the SK_USER_CONFIG_HEADER define is lost and
+# SkColorType::kN32_SkColorType falls back to RGBA while the Skia library is
+# built for BGRA, breaking static asserts in pdf/ and risking color bugs.
+# Restore the define from the same global config that carries the link flags.
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -320,6 +320,11 @@
+       "-Wl,-z,undefs",
+       "-Wl,--as-needed",
+     ]
++    defines = [
++      # SkTypes.h includes this path relative to its own directory; the
++      # quirk resolves through the existing include dirs of skia dependents.
++      "SK_USER_CONFIG_HEADER=\"../../skia/config/SkUserConfig.h\"",
++    ]
+   }
+ }
+ 

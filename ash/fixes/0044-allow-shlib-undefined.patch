@@ -1,0 +1,13 @@
+# Host tools (e.g. make_top_domain_list_variables) link against prebuilt
+# Chromium DSOs such as libcrcrypto.so, whose Rust std symbols are provided at
+# runtime by the chrome binary. lld rejects those unresolved shared-library
+# references for executables by default, so allow them.
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -341,4 +341,6 @@
+       "SK_USER_CONFIG_HEADER=\"../../skia/config/SkUserConfig.h\"",
+     ]
++    # Prebuilt DSOs leave Rust std symbols to the chrome binary at runtime.
++    ldflags += [ "-Wl,--allow-shlib-undefined" ]
+   }
+ }
