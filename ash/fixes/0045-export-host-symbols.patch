@@ -32,3 +32,19 @@
  
      # Because the sources list varies so significantly per-platform, generally
      # each platform lists its own files rather than relying on filtering or
+--- a/components/vector_icons/BUILD.gn
++++ b/components/vector_icons/BUILD.gn
+@@ -590,7 +590,12 @@
+     "$target_gen_dir/vector_icons.h",
+   ]
+ 
+-  defines = [ "COMPONENTS_VECTOR_ICONS_IMPL" ]
++  defines = [
++    "COMPONENTS_VECTOR_ICONS_IMPL",
++    # Make the icon tables default-visibility so the chrome executable can
++    # export them (-Wl,--export-dynamic) for the ash webui plugin DSOs.
++    "FEATURE_MODULES",
++  ]
+ 
+   public_deps = [ ":components_vector_icons" ]
+   deps = [
