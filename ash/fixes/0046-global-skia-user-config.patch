@@ -1,0 +1,29 @@
+--- a/build/config/compiler/BUILD.gn
++++ b/build/config/compiler/BUILD.gn
+@@ -323,11 +323,6 @@
+       "-Wl,-z,undefs",
+       "-Wl,--as-needed",
+     ]
+-    defines = [
+-      # SkTypes.h includes this path relative to its own directory; the
+-      # quirk resolves through the existing include dirs of skia dependents.
+-      "SK_USER_CONFIG_HEADER=\"../../skia/config/SkUserConfig.h\"",
+-    ]
+     # Prebuilt DSOs leave Rust std symbols to the chrome binary at runtime.
+     ldflags += [ "-Wl,--allow-shlib-undefined" ]
+   }
+@@ -350,7 +345,13 @@
+   rustenv = []
+   rustflags = []
+   ldflags = []
+-  defines = []
++  defines = [
++    # One SkUserConfig.h for every TU: SK_TRIVIAL_ABI changes the sk_sp
++    # calling convention, so libskia.so and every consumer must agree.
++    # The path is resolved via the source-root include dir (-I<root>), so it
++    # does not depend on each target's include order.
++    "SK_USER_CONFIG_HEADER=\"skia/config/SkUserConfig.h\"",
++  ]
+   configs = []
+ 
+   # System-specific flags. If your compiler flags apply to one of the

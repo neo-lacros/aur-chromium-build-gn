@@ -2,7 +2,7 @@
 
 pkgname=chromium-build-gn
 pkgver=160.0.8177.0
-pkgrel=35
+pkgrel=36
 pkgdesc='Reusable Chromium GN build configurations and toolchains for out-of-tree subprojects'
 arch=('any')
 url='https://chromium.googlesource.com/chromium/src/build'
